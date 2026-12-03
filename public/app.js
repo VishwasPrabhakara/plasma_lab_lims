@@ -21,7 +21,7 @@ import {
 } from "./src/data/panels.js";
 import { NAV_ITEMS, ICONS, TITLES } from "./src/data/nav.js";
 import {
-  can, canModifySamples, canEnterResults, canUploadFiles, canApprove,
+  can, canModifySamples, canEnterResults, canUploadFiles, canApprove, canCollect,
   assignedList, canWorkOn, allAnalystNames
 } from "./src/perms.js";
 
@@ -424,6 +424,33 @@ function renderDashboard() {
       )
     );
     root.appendChild(myCard);
+  }
+
+  // Collector's field queue: bottles to collect, then bottles to log into storage.
+  const fieldToCollect = s.filter(x => x.status === 'Bottle Ready');
+  const fieldToStore = s.filter(x => x.status === 'Sample Collected' && !x.storageLocationId);
+  if (state.user?.name && (can('collector') || (can('analyst') && (fieldToCollect.length || fieldToStore.length)))) {
+    // Shared team queue: collectors and analysts see all bottles still in the field phase.
+    const me = state.user.name;
+    const toCollect = fieldToCollect;
+    const toStore = fieldToStore;
+    const done = s.filter(x => !toCollect.includes(x) && !toStore.includes(x)
+      && (x.chainOfCustody || []).some(c => c.by === me && /^Sample collected/.test(c.action || '')));
+    const mine = [...toCollect, ...toStore];
+    root.appendChild(h('section', { class: 'card my-queue' },
+      h('div', { class: 'card-header' },
+        h('div', null,
+          h('h3', { class: 'card-title' }, 'Field collection'),
+          h('div', { class: 'card-subtitle muted text-sm' },
+            mine.length === 0 ? 'No bottles waiting in the field right now.' : `${mine.length} bottle${mine.length === 1 ? '' : 's'} waiting for the field team`)
+        )
+      ),
+      h('div', { class: 'card-body my-queue-body' },
+        myQueueGroup('To collect — take the photo at the site', toCollect, 'needs-you', 'Nothing waiting to be collected.'),
+        myQueueGroup('Collected — log into storage', toStore, 'waiting', 'Nothing waiting for storage.'),
+        myQueueGroup('Collected by me', done, 'done', 'None yet.')
+      )
+    ));
   }
 
   root.appendChild(h('section', { class: 'metric-grid' },
@@ -1007,7 +1034,7 @@ function renderSampleDetail(root, sample) {
           h('div', { class: 'facts-group' },
             h('div', { class: 'facts-group-head' }, 'Custody'),
             h('div', { class: 'facts' },
-              factEl('Brought by', sample.collector),
+              factEl('Collected by', sample.collector || (sample.status === 'Bottle Ready' ? 'Not collected yet' : '—')),
               factEl('Retention', sample.retentionStatus || 'Active')
             )
           ),
@@ -1068,7 +1095,7 @@ function samplePhotoCard(sample) {
   // Any admin or analyst in the lab may attach or replace a sample photo.
   // Trust model: the lab is a small team; the audit log records uploadedBy on
   // every file, so misuse is attributable rather than prevented at the API.
-  const canUploadHere = canUploadFiles();
+  const canUploadHere = canUploadFiles() || canCollect(sample);
 
   input.onchange = safe(async () => {
     const file = input.files?.[0];
@@ -1247,18 +1274,21 @@ function lifecycleStripEl(sample) {
 }
 
 function overviewTab(sample) {
-  if (!canModifySamples()) return emptyState({ title: 'Read-only', message: 'This role cannot modify samples.' });
+  if (!canModifySamples() && !canCollect(sample)) return emptyState({ title: 'Read-only', message: 'This role cannot modify samples.' });
   // Analyst who isn't the assignee gets a read-only view — except for
   // storage, which is a physical logistics concern (anyone might need to
   // move a sample to make room for a new batch). That control stays live.
   if (!canWorkOn(sample)) {
     const who = sample.assignedTo ? `assigned to ${sample.assignedTo}` : 'not yet assigned';
+    const isCollector = canCollect(sample) && !can('admin');
     const wrap = h('div', { class: 'card' }, h('div', { class: 'card-body' },
-      h('strong', null, 'Read-only view'),
+      h('strong', null, isCollector ? 'Collector steps' : 'Read-only view'),
       h('div', { class: 'muted text-sm', style: { marginTop: '6px', marginBottom: '16px' } },
-        `This sample is ${who}. Ask an admin to reassign it to you to change status, dates, or enter results.`),
+        isCollector
+          ? 'Take the bottle photo at the site (GPS and time are captured automatically), then log the bottle into storage when you are back in the lab.'
+          : `This sample is ${who}. Ask an admin to reassign it to you to change status, dates, or enter results.`),
       h('div', { class: 'field' },
-        h('label', { class: 'field-label', for: 'moveStorage' }, 'Move to different storage (allowed for any analyst)'),
+        h('label', { class: 'field-label', for: 'moveStorage' }, isCollector ? 'Log into storage' : 'Move to different storage (allowed for any analyst)'),
         storageSelect(sample.storageLocationId, 'moveStorage')
       ),
       h('div', { class: 'field' },
@@ -2936,6 +2966,7 @@ function renderUsers() {
           const s = h('select', { class: 'select', id: 'uRole', name: 'role' });
           s.appendChild(h('option', { value: 'admin' }, 'Admin / Manager'));
           s.appendChild(h('option', { value: 'analyst' }, 'Analyst'));
+          s.appendChild(h('option', { value: 'collector' }, 'Sample Collector'));
           return s;
         })()),
         h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn btn-primary', type: 'submit', 'data-busy-label': 'Creating…' }, h('span',{class:'btn-label'},'Create user')))
@@ -2977,6 +3008,7 @@ function renderUsers() {
 function pendingUserRow(u) {
   const roleSel = h('select', { class: 'select', 'aria-label': 'Approve as role', name: 'approveRole' });
   roleSel.appendChild(h('option', { value: 'analyst', selected: true }, 'Analyst'));
+  roleSel.appendChild(h('option', { value: 'collector' }, 'Sample Collector'));
   roleSel.appendChild(h('option', { value: 'admin' }, 'Admin / Manager'));
   const approveBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, h('span',{class:'btn-label'},'✓ Approve'));
   const rejectBtn = h('button', { class: 'btn btn-sm btn-ghost', type: 'button' }, h('span',{class:'btn-label'},'Reject'));
@@ -3006,7 +3038,8 @@ function pendingUserRow(u) {
 function userRow(u) {
   const roleSel = h('select', { class: 'select', style: { minWidth: '160px' }, 'data-user-role': u.id, 'aria-label': 'Role for ' + (u.name || u.email), name: 'role-' + u.id },
     h('option', { value: 'admin',   selected: u.role === 'admin' ? true : null }, 'Admin / Manager'),
-    h('option', { value: 'analyst', selected: u.role === 'analyst' ? true : null }, 'Analyst')
+    h('option', { value: 'analyst', selected: u.role === 'analyst' ? true : null }, 'Analyst'),
+    h('option', { value: 'collector', selected: u.role === 'collector' ? true : null }, 'Sample Collector')
   );
   const statusSel = h('select', { class: 'select', style: { minWidth: '120px' }, 'data-user-active': u.id, 'aria-label': 'Status for ' + (u.name || u.email), name: 'status-' + u.id },
     h('option', { value: 'true', selected: u.active ? true : null }, 'Active'),
@@ -3263,11 +3296,6 @@ function renderSampleDialogOptions() {
     const knownSites = [...new Set(state.samples.map(s => s.collectionSite).filter(Boolean))].sort();
     siteList.innerHTML = knownSites.map(s => `<option value="${esc(s)}">`).join('');
   }
-  const collectorList = $('#collectorList');
-  if (collectorList) {
-    const knownCollectors = [...new Set(state.samples.map(s => s.collector).filter(Boolean))].sort();
-    collectorList.innerHTML = knownCollectors.map(c => `<option value="${esc(c)}">`).join('');
-  }
   renderTestPicker();
 }
 function renderTestPicker() {
@@ -3451,14 +3479,13 @@ $('#downloadBulkTemplate').onclick = safe(async () => {
   const XLSX = await loadXLSX();
   const firstStorage = state.storageLocations?.find(s => s.active && !s.isFull)?.name || 'Freezer A';
   const todayPlus3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const defaultCollector = state.user?.name || '';
 
   const sample = [
     {
       'Project':           'Devanahalli',
       'Source Type':       'Wastewater',
       'Site':              'Devanahalli - Hoskote lake outlet 3',
-      'Brought By':        defaultCollector,
+      'Brought By':        '',
       'Storage':           firstStorage,
       'Analyst':           'Priya Nair, Rahul Menon',
       'Tests':             'pH, BOD, COD',
@@ -3469,7 +3496,7 @@ $('#downloadBulkTemplate').onclick = safe(async () => {
       'Project':           'KC Valley Water',
       'Source Type':       'Water',
       'Site':              'KC Valley STP outlet',
-      'Brought By':        defaultCollector,
+      'Brought By':        '',
       'Storage':           firstStorage,
       'Analyst':           '',
       'Tests':             'pH, TSS, NH4-N',
@@ -3589,7 +3616,6 @@ $('#importBulkExcel').onclick = safe(async () => {
     if (!r.clientName)     missing.push('Project');
     if (!r.sourceType)     missing.push('Source Type');
     if (!r.collectionSite) missing.push('Site');
-    if (!r.collector)      missing.push('Brought By');
     if (!r.requestedTests.length) missing.push('Tests');
     if (missing.length) localErrors.push({ row: r._rowNumber, error: 'Missing: ' + missing.join(', ') });
   }

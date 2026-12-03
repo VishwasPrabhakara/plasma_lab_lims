@@ -10,7 +10,7 @@ import {
   addAudit, loadSampleFull, nextSampleCode, storageIsAvailable
 } from "../lib/db.js";
 import {
-  requireRole, canReadSample, canWorkOnSample, normalizeAssignedTo
+  requireRole, canReadSample, canWorkOnSample, canCollect, normalizeAssignedTo
 } from "../lib/perms.js";
 import QRCode from "qrcode";
 
@@ -39,7 +39,7 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,?,?)
     `).bind(
       id, code, body.status || "Bottle Ready", body.status || "Bottle Ready",
-      body.clientName, body.sourceType, body.collectionSite, body.collector,
+      body.clientName, body.sourceType, body.collectionSite, body.collector || "",  // set later by whoever collects
       user.name, now(),
       body.storageLocationId || null, normalizeAssignedTo(body.assignedTo),
       JSON.stringify(body.requestedTests), body.notes || "",
@@ -73,7 +73,7 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
           VALUES (?,?,'Bottle Ready','Bottle Ready',?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,?,?)
         `).bind(
           id, code,
-          row.clientName, row.sourceType, row.collectionSite, row.collector,
+          row.clientName, row.sourceType, row.collectionSite, row.collector || "",
           user.name, now(),
           row.storageLocationId || null, normalizeAssignedTo(row.assignedTo),
           JSON.stringify(row.requestedTests), row.notes || "",
@@ -95,9 +95,8 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
   /* ---------- Samples: field collect ---------- */
   if (method === "POST" && path[0] === "api" && path[1] === "samples" && path[3] === "collect") {
     const s = await requireSample(env, path[2]);
-    const isAdmin = user.role === "admin";
-    if (!isAdmin && s.collector !== user.name) {
-      throw httpError("Only the named collector or an admin can mark this sample collected", 403);
+    if (!canCollect(user, s)) {
+      throw httpError("Only a sample collector, the named collector or an admin can mark this sample collected", 403);
     }
     if (s.status !== "Bottle Ready" && s.status !== "Sample Collected") {
       throw httpError(`Cannot mark collected — sample is on step "${s.status}"`, 400);
@@ -107,9 +106,10 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     if (!site) throw httpError("Sampling site required", 400);
     await env.DB.prepare(`
       UPDATE samples SET collection_site = ?, status = 'Sample Collected', workflow_stage = 'Sample Collected',
-        collected_at = ?, collection_lat = ?, collection_lng = ?, updated_at = ? WHERE id = ?
+        collector = ?, collected_at = ?, collection_lat = ?, collection_lng = ?, updated_at = ? WHERE id = ?
     `).bind(
-      site, body.collectedAt || now(),
+      // "Collected by" is whoever actually did the field step.
+      site, user.name, body.collectedAt || now(),
       body.collectionLat ? String(body.collectionLat) : null,
       body.collectionLng ? String(body.collectionLng) : null,
       now(), s.id
@@ -124,9 +124,9 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
   /* ---------- Samples: storage move (any analyst) ---------- */
   if (method === "POST" && path[0] === "api" && path[1] === "samples" && path[3] === "storage") {
     const s = await requireSample(env, path[2]);
-    // H2: an analyst can only move a sample they're assigned to. Previously
-    // any authenticated user could reroute someone else's sample.
-    if (!canWorkOnSample(user, s)) throw httpError("Not allowed for this sample", 403);
+    // H2: only an assigned analyst, the sample's collector (logging it in on
+    // return from the field) or an admin may move a sample.
+    if (!canWorkOnSample(user, s) && !canCollect(user, s)) throw httpError("Not allowed for this sample", 403);
     const body = await bodyJson(request);
     const prev = s.storage_location_id || "";
     const next = body.storageLocationId || "";
@@ -364,8 +364,8 @@ function validateSampleBody(body) {
   // Use httpError (400) so a malformed POST returns a proper validation error
   // instead of bubbling to the 500 handler and burning a correlation id on
   // what is just bad input — and so the client gets a readable message.
-  if (!body.clientName || !body.collectionSite || !body.sourceType || !body.collector) {
-    throw httpError("Project/client, site, source type, and brought by are required", 400);
+  if (!body.clientName || !body.collectionSite || !body.sourceType) {
+    throw httpError("Project/client, site and source type are required", 400);
   }
   if (!Array.isArray(body.requestedTests) || body.requestedTests.length === 0) {
     throw httpError("Choose at least one requested test", 400);

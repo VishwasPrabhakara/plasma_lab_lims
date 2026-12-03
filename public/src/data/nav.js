@@ -3,9 +3,9 @@
 // items are a one-line edit here).
 
 export const NAV_ITEMS = [
-  { id: "dashboard", label: "Dashboard",         roles: ["admin", "analyst"], icon: "grid",  section: "Work" },
-  { id: "samples",   label: "Samples",           roles: ["admin", "analyst"], icon: "file",  section: "Work" },
-  { id: "scan",      label: "Scan QR",           roles: ["admin", "analyst"], icon: "scan",  section: "Work" },
+  { id: "dashboard", label: "Dashboard",         roles: ["admin", "analyst", "collector"], icon: "grid",  section: "Work" },
+  { id: "samples",   label: "Samples",           roles: ["admin", "analyst", "collector"], icon: "file",  section: "Work" },
+  { id: "scan",      label: "Scan QR",           roles: ["admin", "analyst", "collector"], icon: "scan",  section: "Work" },
   { id: "approvals", label: "Approvals",         roles: ["admin"],            icon: "check", section: "Work", badgeKey: "waitingApproval" },
   { id: "masters",   label: "People & Storage",  roles: ["admin"],            icon: "users", section: "Admin" },
   { id: "users",     label: "Users",             roles: ["admin"],            icon: "user",  section: "Admin" },

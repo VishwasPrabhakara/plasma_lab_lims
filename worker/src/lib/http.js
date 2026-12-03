@@ -9,10 +9,9 @@
 // sniffing, referrer leakage and a conservative Permissions-Policy.
 
 export const APP_NAME = "Plasma Lab LIMS";
-// Current PBKDF2 cost. Raised from 100000 → 600000 (OWASP 2023 guidance for
-// PBKDF2-HMAC-SHA256). Old 100k hashes keep verifying; routes/auth.js re-
-// hashes them on the next successful login (see rehashPasswordIfLegacy).
-export const PASSWORD_ITERATIONS = 600000;
+// Cloudflare Workers Web Crypto rejects PBKDF2 above 100,000 iterations, so this
+// is the ceiling here. shortcut: 100k < OWASP 600k, upgrade by moving to Argon2id (WASM) if needed.
+export const PASSWORD_ITERATIONS = 100000;
 export const PASSWORD_ITERATIONS_LEGACY = 100000;
 export const MIN_PASSWORD_LENGTH = 10;
 

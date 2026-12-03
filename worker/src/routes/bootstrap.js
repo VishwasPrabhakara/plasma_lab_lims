@@ -9,7 +9,7 @@ export async function tryBootstrap(request, env, ctx, { path, method, user }) {
   if (method === "GET" && path.join("/") === "api/bootstrap") {
     const whereParts = [];
     const whereArgs = [];
-    if (user.role === "analyst") {
+    if (user.role === "analyst" || user.role === "collector") {
       whereParts.push("(archived_at IS NULL OR archived_at = '')");
       whereParts.push("active = 1");
     }

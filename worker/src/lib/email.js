@@ -14,7 +14,7 @@ export async function sendOtpEmail(env, to, otp, subject = "Plasma Lab LIMS veri
         from: `${env.SMTP_FROM_NAME || "Plasma Lab LIMS"} <${env.SMTP_FROM}>`,
         to: [to],
         subject,
-        text: `Your Plasma Lab LIMS OTP is ${otp}. This code expires in 24 hours.`
+        text: `Your Plasma Lab LIMS OTP is ${otp}. This code expires in 15 minutes.`
       })
     });
     if (!r.ok) throw new Error(`Email delivery failed: ${await r.text()}`);
@@ -26,7 +26,7 @@ export async function sendOtpEmail(env, to, otp, subject = "Plasma Lab LIMS veri
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ to, otp, subject })
     });
-    if (!r.ok) throw new Error("Gmail email delivery failed");
+    if (!r.ok) throw new Error(`Gmail relay HTTP ${r.status}: ${(await r.text()).slice(0, 300)}`);
     return true;
   }
   return false;

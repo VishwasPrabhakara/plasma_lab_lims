@@ -34,7 +34,7 @@ export function h(tag, attrs, ...children) {
 
 export const statusClass = s => "status-" + String(s || "").replaceAll(" ", "-");
 
-export const roleLabel = r => r === "admin" ? "Admin / Manager" : "Analyst";
+export const roleLabel = r => r === "admin" ? "Admin / Manager" : r === "collector" ? "Sample Collector" : "Analyst";
 
 export const initials = name => String(name || "?")
   .trim()

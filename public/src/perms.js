@@ -21,6 +21,15 @@ export function assignedList(sample) {
     .split(",").map(s => s.trim()).filter(Boolean);
 }
 
+// Mirrors the Worker's canCollect: any collector or analyst does the field
+// steps while the bottle is Bottle Ready / Sample Collected.
+export function canCollect(sample) {
+  if (!sample) return false;
+  if (can("admin")) return true;
+  if (!["Bottle Ready", "Sample Collected"].includes(sample.status)) return false;
+  return can("collector", "analyst");
+}
+
 export function canWorkOn(sample) {
   if (!sample) return false;
   if (can("admin")) return true;

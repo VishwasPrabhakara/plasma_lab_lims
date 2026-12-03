@@ -59,7 +59,7 @@ export async function verifyJwt(token, secret) {
 }
 
 // Stored hash format: "pbkdf2$<iterations>$<b64url-salt>$<b64url-hash>".
-// hashPassword always writes PASSWORD_ITERATIONS (currently 600k).
+// hashPassword always writes PASSWORD_ITERATIONS (100k, the Workers maximum).
 // verifyPassword honors whatever is encoded, so older 100k rows keep
 // working; routes/auth.js login opportunistically re-hashes those on
 // successful auth.

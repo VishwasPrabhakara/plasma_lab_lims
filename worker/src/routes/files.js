@@ -22,7 +22,7 @@
 import { json, bodyJson, now, httpError } from "../lib/http.js";
 import { signDownloadUrl } from "../lib/crypto.js";
 import { addAudit, loadSampleFull } from "../lib/db.js";
-import { canReadSample, requireRole } from "../lib/perms.js";
+import { canReadSample, canCollect, requireRole } from "../lib/perms.js";
 
 const INLINE_LIMIT_BYTES = 300 * 1024;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;      // 20 MB per file
@@ -188,7 +188,7 @@ export async function tryFiles(request, env, ctx, { path, method, user }) {
     // team's workflow has colleagues snapping photos for each other
     // pre-collection. Every row carries uploaded_by, so attribution survives
     // the loose gate.
-    if (user.role !== "admin" && user.role !== "analyst") {
+    if (user.role !== "admin" && user.role !== "analyst" && !canCollect(user, s)) {
       throw httpError("Not allowed to upload", 403);
     }
     const form = await request.formData();

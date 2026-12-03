@@ -3,7 +3,7 @@
 
 import { json, bodyJson, now, httpError } from "../lib/http.js";
 import { hashPassword } from "../lib/crypto.js";
-import { requireRole } from "../lib/perms.js";
+import { requireRole, ROLES } from "../lib/perms.js";
 import { addAudit, rowToPublicUser } from "../lib/db.js";
 
 export async function tryUsers(request, env, ctx, { path, method, user }) {
@@ -13,8 +13,8 @@ export async function tryUsers(request, env, ctx, { path, method, user }) {
   if (method === "POST" && path.length === 2) {
     requireRole(user, "admin");
     const body = await bodyJson(request);
-    if (!["admin", "analyst"].includes(body.role)) {
-      throw httpError("Choose admin/manager or analyst", 400);
+    if (!ROLES.includes(body.role)) {
+      throw httpError("Choose admin/manager, analyst or collector", 400);
     }
     const dupe = await env.DB.prepare("SELECT 1 FROM users WHERE active = 1 AND LOWER(email) = ? LIMIT 1").bind(String(body.email).toLowerCase()).first();
     if (dupe) throw httpError("Email already exists", 409);
@@ -41,7 +41,7 @@ export async function tryUsers(request, env, ctx, { path, method, user }) {
       throw httpError(`Cannot approve — user status is "${target.approval_status}"`, 400);
     }
     const body = await bodyJson(request);
-    const role = body.role && ["admin", "analyst"].includes(body.role) ? body.role : target.role;
+    const role = body.role && ROLES.includes(body.role) ? body.role : target.role;
     await env.DB.prepare("UPDATE users SET role = ?, approval_status = 'approved', approved_at = ?, approved_by = ?, active = 1 WHERE id = ?")
       .bind(role, now(), user.name, target.id).run();
     const updated = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(target.id).first();
@@ -81,8 +81,8 @@ export async function tryUsers(request, env, ctx, { path, method, user }) {
     let roleChanged = false, activeChanged = false;
     if (body.role != null) {
       const normalizedRole = String(body.role).trim().toLowerCase();
-      if (!["admin", "analyst"].includes(normalizedRole)) {
-        throw httpError(`Invalid role "${body.role}" — must be admin or analyst.`, 400);
+      if (!ROLES.includes(normalizedRole)) {
+        throw httpError(`Invalid role "${body.role}" — must be admin, analyst or collector.`, 400);
       }
       if (normalizedRole !== target.role) {
         parts.push("role = ?"); args.push(normalizedRole); roleChanged = true;

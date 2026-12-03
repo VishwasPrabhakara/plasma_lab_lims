@@ -7,10 +7,22 @@ export function requireRole(user, ...roles) {
   if (!roles.includes(user.role)) throw httpError("Not allowed", 403);
 }
 
+export const ROLES = ["admin", "analyst", "collector"];
+
 export function canReadSample(user, sample) {
   if (user.role === "admin") return true;
-  if (user.role === "analyst") return sample.active !== false && !sample.archived_at;
+  if (user.role === "analyst" || user.role === "collector") return sample.active !== false && !sample.archived_at;
   return false;
+}
+
+// Field steps (photo + GPS collect, first logging into storage). Any collector
+// or analyst may do them while the bottle is still in the field phase, so the
+// team shares the trips; the sample's collector and custody rows record who did it.
+export const FIELD_STEPS = ["Bottle Ready", "Sample Collected"];
+export function canCollect(user, sample) {
+  if (user.role === "admin") return true;
+  if (!FIELD_STEPS.includes(sample?.status)) return false;
+  return user.role === "collector" || user.role === "analyst";
 }
 
 // assignedTo may hold two analyst names, comma-separated
