@@ -1675,12 +1675,16 @@ dialog.dialog::backdrop {
 }
 .sample-photo-card img.sample-photo {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;          /* keep the photo's real aspect ratio */
+  max-height: 480px;
+  object-fit: contain;
   display: block;
 }
 .sample-photo-card.has-photo {
   position: relative;
+  min-height: 0;         /* size to the photo, don't stretch to the details column */
+  height: auto;
+  align-self: start;
 }
 .sample-photo-card.has-photo .sample-photo-actions {
   position: absolute;
@@ -3116,7 +3120,7 @@ dialog.dialog { border: 1px solid var(--border); }
   /* Compact photo: short strip, not a full card */
   .sample-photo-card { max-width: none; padding: 0; }
   .sample-photo-card img, .sample-photo-card .photo-placeholder {
-    max-height: 110px; height: 110px; object-fit: cover; width: 100%;
+    max-height: 180px; height: auto; object-fit: contain; width: 100%;
     border-radius: var(--r-sm);
   }
   .sample-photo-caption { display: none; }

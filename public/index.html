@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="styles.css?v=refactor22">
+  <link rel="stylesheet" href="styles.css?v=refactor27">
   <script>
     // Restore theme preference before paint
     try {
@@ -538,13 +538,13 @@
       <div class="dialog-body">
         <div class="form-error-banner hidden" data-form-error></div>
         <div class="ceremony-block">
-          <p class="meaning">By signing, you attest that you have reviewed these results and take responsibility for approval. This decision is recorded permanently in the activity log.</p>
+          <p class="meaning">You are approving the results for this sample. Re-enter your password to confirm it&rsquo;s you.</p>
           <div class="field">
             <label class="field-label" for="approvalReason">Reason / notes (optional)</label>
             <textarea class="textarea" id="approvalReason" placeholder="Optional context — visible in the audit trail"></textarea>
           </div>
           <div class="field">
-            <label class="field-label" for="approvalPassword">Re-enter your password to sign <span class="required">*</span></label>
+            <label class="field-label" for="approvalPassword">Your password <span class="required">*</span></label>
             <input class="input" id="approvalPassword" type="password" autocomplete="current-password" required>
           </div>
         </div>
