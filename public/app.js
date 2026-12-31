@@ -434,7 +434,8 @@ function renderDashboard() {
   const fieldToCollect = s.filter(x => x.status === 'Bottle Ready' && canCollect(x));
   const assignedToMe = fieldToCollect.filter(x => collectorList(x).includes(me));
   const fieldToStore = s.filter(x => x.status === 'Sample Collected' && !x.storageLocationId && canCollect(x));
-  if (me && !can('admin') && (can('collector') || assignedToMe.length || fieldToStore.length)) {
+  // Always shown for analysts so the two-column layout stays put; empty groups say so.
+  if (me && !can('admin')) {
     const done = s.filter(x => !fieldToCollect.includes(x) && !fieldToStore.includes(x)
       && (x.chainOfCustody || []).some(c => c.by === me && /^Sample collected/.test(c.action || '')));
     fieldCard = h('section', { class: 'card my-queue' },
