@@ -21,12 +21,20 @@ export function assignedList(sample) {
     .split(",").map(s => s.trim()).filter(Boolean);
 }
 
-// Mirrors the Worker's canCollect: any collector or analyst does the field
-// steps while the bottle is Bottle Ready / Sample Collected.
+export function collectorList(sample) {
+  return String(sample?.assignedCollectors || "")
+    .split(",").map(s => s.trim()).filter(Boolean);
+}
+
+// Mirrors the Worker's canCollect: field steps only while the bottle is
+// Bottle Ready / Sample Collected; if collectors were chosen for the sample,
+// only they; otherwise any collector or analyst.
 export function canCollect(sample) {
   if (!sample) return false;
   if (can("admin")) return true;
   if (!["Bottle Ready", "Sample Collected"].includes(sample.status)) return false;
+  const chosen = collectorList(sample);
+  if (chosen.length) return chosen.includes(state.user?.name);
   return can("collector", "analyst");
 }
 

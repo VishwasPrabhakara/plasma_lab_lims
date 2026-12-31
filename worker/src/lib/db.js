@@ -93,6 +93,7 @@ export function rowToSample(s, { results = [], files = [], custody = [] } = {}) 
     receivedAt: s.received_at,
     storageLocationId: s.storage_location_id || "",
     assignedTo: s.assigned_to || "",
+    assignedCollectors: s.assigned_collectors || "",
     requestedTests: parseJson(s.requested_tests, []),
     notes: s.notes || "",
     plannedSamplingDate: s.planned_sampling_date || "",

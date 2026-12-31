@@ -23,7 +23,7 @@ import {
 import { NAV_ITEMS, ICONS, TITLES } from "./src/data/nav.js";
 import {
   can, canModifySamples, canEnterResults, canUploadFiles, canApprove, canCollect,
-  assignedList, canWorkOn, allAnalystNames
+  assignedList, canWorkOn, allAnalystNames, collectorList
 } from "./src/perms.js";
 
 // Hydrate admin-defined panel overrides from localStorage.
@@ -428,8 +428,8 @@ function renderDashboard() {
   }
 
   // Collector's field queue: bottles to collect, then bottles to log into storage.
-  const fieldToCollect = s.filter(x => x.status === 'Bottle Ready');
-  const fieldToStore = s.filter(x => x.status === 'Sample Collected' && !x.storageLocationId);
+  const fieldToCollect = s.filter(x => x.status === 'Bottle Ready' && canCollect(x));
+  const fieldToStore = s.filter(x => x.status === 'Sample Collected' && !x.storageLocationId && canCollect(x));
   if (state.user?.name && (can('collector') || (can('analyst') && (fieldToCollect.length || fieldToStore.length)))) {
     // Shared team queue: collectors and analysts see all bottles still in the field phase.
     const me = state.user.name;
@@ -1035,6 +1035,7 @@ function renderSampleDetail(root, sample) {
           h('div', { class: 'facts-group' },
             h('div', { class: 'facts-group-head' }, 'Custody'),
             h('div', { class: 'facts' },
+              factEl('Collectors', collectorList(sample).join(', ') || 'Any analyst'),
               factEl('Collected by', sample.collector || (sample.status === 'Bottle Ready' ? 'Not collected yet' : '—')),
               factEl('Retention', sample.retentionStatus || 'Active')
             )
@@ -1096,7 +1097,9 @@ function samplePhotoCard(sample) {
   // Any admin or analyst in the lab may attach or replace a sample photo.
   // Trust model: the lab is a small team; the audit log records uploadedBy on
   // every file, so misuse is attributable rather than prevented at the API.
-  const canUploadHere = canUploadFiles() || canCollect(sample);
+  // In the field the photo is the collection act: only the sample's chosen
+  // collectors (or any collector/analyst when none chosen). Later, any analyst.
+  const canUploadHere = ['Bottle Ready', 'Sample Collected'].includes(sample.status) ? canCollect(sample) : canUploadFiles();
 
   input.onchange = safe(async () => {
     const file = input.files?.[0];
@@ -1134,10 +1137,10 @@ function samplePhotoCard(sample) {
       // GPS too. Without a GPS fix the bottle still moves on (server keeps any
       // earlier coordinates) and the user is told to allow location access.
       let advancedToCollected = false;
-      if (inFieldPhase && canCollect(sample) && sample.collectionSite && (lat || sample.status === 'Bottle Ready')) {
+      if (inFieldPhase && canCollect(sample) && (lat || sample.status === 'Bottle Ready')) {
         try {
           const collectBody = {
-            collectionSite: sample.collectionSite,
+            collectionSite: sample.collectionSite || '',
             collectedAt: takenAt,
             collectionLat: lat || null,
             collectionLng: lng || null
@@ -1316,6 +1319,7 @@ function overviewTab(sample) {
           return selectFor(picker, sample.status, 'editStatus');
         })()),
         fieldWith('Analysts (pick 2)', analystMultiPicker(sample.assignedTo || '', 'editAnalyst')),
+        can('admin') ? fieldWith('Collectors (up to 3)', analystMultiPicker(sample.assignedCollectors || '', 'editCollectors', collectorPick())) : null,
         fieldWith('Current storage', storageSelect(sample.storageLocationId, 'editStorage')),
         fieldWith('Target completion', h('input', { class: 'input', id: 'editDueAt', type: 'datetime-local', value: toDateTimeLocal(sample.dueAt) })),
         h('div', { class: 'field' },
@@ -1388,7 +1392,7 @@ function selectFor(options, value, id) {
 // chips and a dropdown to add more. The underlying element is a hidden
 // input (id=`id`) whose value is a comma-separated name list, so the
 // existing form-serialization keeps working.
-function analystMultiPicker(initial, id) {
+function analystMultiPicker(initial, id, { max = 2, options = allAnalystNames, noun = 'analyst', nouns = 'analysts' } = {}) {
   const wrap = h('div', { class: 'analyst-picker' });
   const hidden = h('input', { type: 'hidden', id, value: initial || '' });
   const chipsRow = h('div', { class: 'analyst-chips' });
@@ -1403,19 +1407,19 @@ function analystMultiPicker(initial, id) {
       chip.appendChild(x);
       chipsRow.appendChild(chip);
     });
-    if (!picked.length) chipsRow.appendChild(h('span', { class: 'muted text-sm' }, 'Pick 2 analysts'));
+    if (!picked.length) chipsRow.appendChild(h('span', { class: 'muted text-sm' }, max === 2 ? `Pick 2 ${nouns}` : `Pick up to ${max} ${nouns}`));
     // Rebuild dropdown with people not yet picked
     sel.innerHTML = '';
-    const atMax = picked.length >= 2;
-    sel.appendChild(h('option', { value: '' }, atMax ? '2 analysts assigned' : '+ Add analyst'));
+    const atMax = picked.length >= max;
+    sel.appendChild(h('option', { value: '' }, atMax ? `${max} ${nouns} chosen` : `+ Add ${noun}`));
     sel.disabled = atMax;
-    if (!atMax) allAnalystNames().filter(n => !picked.includes(n)).forEach(n => sel.appendChild(h('option', { value: n }, n)));
+    if (!atMax) options().filter(n => !picked.includes(n)).forEach(n => sel.appendChild(h('option', { value: n }, n)));
   };
-  const sel = h('select', { class: 'select analyst-picker-add', name: 'addAnalyst', 'aria-label': 'Add analyst to this sample' });
+  const sel = h('select', { class: 'select analyst-picker-add', name: 'add-' + id, 'aria-label': `Add ${noun} to this sample` });
   sel.onchange = () => {
     if (!sel.value) return;
     const picked = names();
-    if (picked.length >= 2) { sel.value = ''; return; }
+    if (picked.length >= max) { sel.value = ''; return; }
     if (!picked.includes(sel.value)) {
       picked.push(sel.value);
       hidden.value = picked.join(', ');
@@ -1428,6 +1432,8 @@ function analystMultiPicker(initial, id) {
   setTimeout(render, 0);
   return wrap;
 }
+// Collectors are chosen from the analysts: the same people collect in the field and run the tests.
+function collectorPick() { return { max: 3, options: allAnalystNames, noun: 'collector', nouns: 'collectors' }; }
 function storageSelect(value, id) {
   const sel = h('select', { class: 'select', id });
   sel.appendChild(h('option', { value: '' }, 'Not stored yet'));
@@ -1472,6 +1478,7 @@ async function saveWorkflowUpdate(sample) {
     const chosenStatus = $('#editStatus').value;
     const body = {
       assignedTo: $('#editAnalyst').value,
+      ...($('#editCollectors') ? { assignedCollectors: $('#editCollectors').value } : {}),
       storageLocationId: $('#editStorage').value,
       dueAt: $('#editDueAt').value ? new Date($('#editDueAt').value).toISOString() : '',
       notes: $('#editNotes').value,
@@ -2645,7 +2652,7 @@ async function scanQuickMarkCollected(sample) {
   const siteInput = h('input', { class: 'input', id: 'collectSite', value: sample.collectionSite || '', list: 'siteList', autocomplete: 'off' });
   // Reuse the site datalist populated by renderSampleDialogOptions if it's there
   body.appendChild(h('div', { class: 'field' },
-    h('label', { class: 'field-label', for: 'collectSite' }, 'Sampling site (confirm or update)'),
+    h('label', { class: 'field-label', for: 'collectSite' }, 'Sampling site (optional)'),
     siteInput,
     h('div', { class: 'muted text-xs', style: { marginTop: '4px' } }, 'GPS from your phone will be recorded — verifies you were physically at this site.')
   ));
@@ -2674,10 +2681,6 @@ async function scanQuickMarkCollected(sample) {
     const file = photoInput.files?.[0];
     if (!file) return;
     const site = (siteInput.value || '').trim();
-    if (!site) {
-      notify({ type: 'warn', title: 'Site required', description: 'Type or confirm the sampling site before uploading.' });
-      return;
-    }
     const btn = document.getElementById('collectConfirmBtn');
     if (btn) { btn.disabled = true; btn.querySelector('.btn-label').textContent = 'Saving…'; }
     const takenAt = new Date().toISOString();
@@ -2703,7 +2706,7 @@ async function scanQuickMarkCollected(sample) {
       notify({
         type: 'success',
         title: 'Sample collected',
-        description: `${sample.sampleCode} at ${site}${lat ? ` · GPS ${lat}, ${lng}` : ''}`
+        description: `${sample.sampleCode}${site ? ` at ${site}` : ''}${lat ? ` · GPS ${lat}, ${lng}` : ''}`
       });
     } catch (e) {
       notify({ type: 'error', title: 'Could not save', description: e.message });
@@ -2956,7 +2959,6 @@ function renderUsers() {
           const s = h('select', { class: 'select', id: 'uRole', name: 'role' });
           s.appendChild(h('option', { value: 'admin' }, 'Admin / Manager'));
           s.appendChild(h('option', { value: 'analyst' }, 'Analyst'));
-          s.appendChild(h('option', { value: 'collector' }, 'Sample Collector'));
           return s;
         })()),
         h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn btn-primary', type: 'submit', 'data-busy-label': 'Creating…' }, h('span',{class:'btn-label'},'Create user')))
@@ -2998,7 +3000,6 @@ function renderUsers() {
 function pendingUserRow(u) {
   const roleSel = h('select', { class: 'select', 'aria-label': 'Approve as role', name: 'approveRole' });
   roleSel.appendChild(h('option', { value: 'analyst', selected: true }, 'Analyst'));
-  roleSel.appendChild(h('option', { value: 'collector' }, 'Sample Collector'));
   roleSel.appendChild(h('option', { value: 'admin' }, 'Admin / Manager'));
   const approveBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, h('span',{class:'btn-label'},'✓ Approve'));
   const rejectBtn = h('button', { class: 'btn btn-sm btn-ghost', type: 'button' }, h('span',{class:'btn-label'},'Reject'));
@@ -3029,7 +3030,8 @@ function userRow(u) {
   const roleSel = h('select', { class: 'select', style: { minWidth: '160px' }, 'data-user-role': u.id, 'aria-label': 'Role for ' + (u.name || u.email), name: 'role-' + u.id },
     h('option', { value: 'admin',   selected: u.role === 'admin' ? true : null }, 'Admin / Manager'),
     h('option', { value: 'analyst', selected: u.role === 'analyst' ? true : null }, 'Analyst'),
-    h('option', { value: 'collector', selected: u.role === 'collector' ? true : null }, 'Sample Collector')
+    // Collectors are analysts; the old role shows only for accounts that still have it, so they can be switched.
+    u.role === 'collector' ? h('option', { value: 'collector', selected: true }, 'Sample Collector (old, switch to Analyst)') : null
   );
   const statusSel = h('select', { class: 'select', style: { minWidth: '120px' }, 'data-user-active': u.id, 'aria-label': 'Status for ' + (u.name || u.email), name: 'status-' + u.id },
     h('option', { value: 'true', selected: u.active ? true : null }, 'Active'),
@@ -3269,6 +3271,11 @@ function renderSampleDialogOptions() {
     analystWrap.innerHTML = '';
     analystWrap.appendChild(analystMultiPicker('', 'fAnalyst'));
   }
+  const collectorWrap = $('#fCollectorWrap');
+  if (collectorWrap) {
+    collectorWrap.innerHTML = '';
+    collectorWrap.appendChild(analystMultiPicker('', 'fCollectors', collectorPick()));
+  }
   if (bulkStorage) {
     bulkStorage.innerHTML = '<option value="">Not stored yet</option>' + state.storageLocations.map(loc => `<option value="${loc.id}">${esc(loc.name)}</option>`).join('');
   }
@@ -3387,6 +3394,8 @@ $('#sampleForm').onsubmit = safe(async e => {
   fd.delete('samplePhoto');
   const data = Object.fromEntries(fd);
   data.requestedTests = state.selectedRequestedTests;
+  data.assignedTo = $('#fAnalyst')?.value || '';
+  data.assignedCollectors = $('#fCollectors')?.value || '';
   if (!data.requestedTests.length) throw new Error('Choose at least one requested test');
   const sample = await api('/api/samples', { method: 'POST', body: JSON.stringify(data) });
   if (photo && photo.size > 0) {
@@ -3605,7 +3614,6 @@ $('#importBulkExcel').onclick = safe(async () => {
     const missing = [];
     if (!r.clientName)     missing.push('Project');
     if (!r.sourceType)     missing.push('Source Type');
-    if (!r.collectionSite) missing.push('Site');
     if (!r.requestedTests.length) missing.push('Tests');
     if (missing.length) localErrors.push({ row: r._rowNumber, error: 'Missing: ' + missing.join(', ') });
   }
@@ -3789,7 +3797,6 @@ function validateBulkRowwise(rows) {
   rows.forEach((row, i) => {
     const n = i + 1;
     if (!row.clientName?.trim()) issues.push(`Row ${n}: Project is required`);
-    if (!row.collectionSite?.trim()) issues.push(`Row ${n}: Site is required`);
     if (!row.collector?.trim()) issues.push(`Row ${n}: Brought-by is required`);
     if (!row.requestedTests?.length) issues.push(`Row ${n}: pick at least one test`);
     const analysts = (row.assignedTo || '').split(',').map(x => x.trim()).filter(Boolean);

@@ -10,9 +10,10 @@ import {
   addAudit, loadSampleFull, nextSampleCode, storageIsAvailable
 } from "../lib/db.js";
 import {
-  requireRole, canReadSample, canWorkOnSample, canCollect, normalizeAssignedTo, resultProducers
+  requireRole, canReadSample, canWorkOnSample, canCollect, normalizeAssignedTo, normalizeCollectors, resultProducers
 } from "../lib/perms.js";
 import QRCode from "qrcode";
+import { placeNameFromGps } from "../lib/geo.js";
 
 // Statuses the PATCH endpoint may set. "Approved" is signed via /approve;
 // "Disposed" is set via /lifecycle. Keeping that invariant here means the
@@ -35,13 +36,13 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     const code = await nextSampleCode(env);
     const dueAt = body.dueAt || addDays(now(), 3);
     await env.DB.prepare(`
-      INSERT INTO samples (id,sample_code,status,workflow_stage,client_name,source_type,collection_site,collector,received_by,received_at,storage_location_id,assigned_to,requested_tests,notes,planned_sampling_date,due_at,retention_status,active,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,?,?)
+      INSERT INTO samples (id,sample_code,status,workflow_stage,client_name,source_type,collection_site,collector,received_by,received_at,storage_location_id,assigned_to,assigned_collectors,requested_tests,notes,planned_sampling_date,due_at,retention_status,active,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,?,?)
     `).bind(
       id, code, body.status || "Bottle Ready", body.status || "Bottle Ready",
-      body.clientName, body.sourceType, body.collectionSite, body.collector || "",  // set later by whoever collects
+      body.clientName, body.sourceType, body.collectionSite || "", body.collector || "",  // set later by whoever collects
       user.name, now(),
-      body.storageLocationId || null, normalizeAssignedTo(body.assignedTo),
+      body.storageLocationId || null, normalizeAssignedTo(body.assignedTo), normalizeCollectors(body.assignedCollectors),
       JSON.stringify(body.requestedTests), body.notes || "",
       body.plannedSamplingDate || "",
       dueAt, now(), now()
@@ -69,13 +70,13 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
         const code = await nextSampleCode(env);
         const dueAt = row.dueAt || addDays(now(), 3);
         await env.DB.prepare(`
-          INSERT INTO samples (id,sample_code,status,workflow_stage,client_name,source_type,collection_site,collector,received_by,received_at,storage_location_id,assigned_to,requested_tests,notes,planned_sampling_date,due_at,retention_status,active,created_at,updated_at)
-          VALUES (?,?,'Bottle Ready','Bottle Ready',?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,?,?)
+          INSERT INTO samples (id,sample_code,status,workflow_stage,client_name,source_type,collection_site,collector,received_by,received_at,storage_location_id,assigned_to,assigned_collectors,requested_tests,notes,planned_sampling_date,due_at,retention_status,active,created_at,updated_at)
+          VALUES (?,?,'Bottle Ready','Bottle Ready',?,?,?,?,?,?,?,?,?,?,?,?,?,'Active',1,?,?)
         `).bind(
           id, code,
-          row.clientName, row.sourceType, row.collectionSite, row.collector || "",
+          row.clientName, row.sourceType, row.collectionSite || "", row.collector || "",
           user.name, now(),
-          row.storageLocationId || null, normalizeAssignedTo(row.assignedTo),
+          row.storageLocationId || null, normalizeAssignedTo(row.assignedTo), normalizeCollectors(row.assignedCollectors),
           JSON.stringify(row.requestedTests), row.notes || "",
           row.plannedSamplingDate || "",
           dueAt, now(), now()
@@ -102,8 +103,9 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
       throw httpError(`Cannot mark collected — sample is on step "${s.status}"`, 400);
     }
     const body = await bodyJson(request);
-    const site = String(body.collectionSite || "").trim();
-    if (!site) throw httpError("Sampling site required", 400);
+    // Site is optional: often unknown until the collector is there; the GPS is the ground truth.
+    let site = String(body.collectionSite || "").trim() || s.collection_site || "";
+    if (!site && body.collectionLat && body.collectionLng) site = await placeNameFromGps(body.collectionLat, body.collectionLng);
     await env.DB.prepare(`
       UPDATE samples SET collection_site = ?, status = 'Sample Collected', workflow_stage = 'Sample Collected',
         collector = ?, collected_at = ?,
@@ -119,7 +121,7 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     ).run();
     const locNote = body.collectionLat && body.collectionLng ? ` @ ${body.collectionLat},${body.collectionLng}` : "";
     await env.DB.prepare("INSERT INTO chain_of_custody (id,sample_id,at,by_name,action,location_id) VALUES (?,?,?,?,?,?)")
-      .bind(crypto.randomUUID(), s.id, now(), user.name, `Sample collected at ${site}${locNote}`, s.storage_location_id).run();
+      .bind(crypto.randomUUID(), s.id, now(), user.name, `Sample collected${site ? ` at ${site}` : ""}${locNote}`, s.storage_location_id).run();
     await addAudit(env, user, "Sample collected", "sample", s.id, `${s.sample_code}: site=${site}${locNote}`);
     return json(await loadSampleFull(env, s.id));
   }
@@ -224,7 +226,7 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
         400
       );
     }
-    if ("assignedTo" in body && user.role !== "admin") {
+    if (("assignedTo" in body || "assignedCollectors" in body) && user.role !== "admin") {
       throw httpError("Only an admin can reassign a sample.", 403);
     }
 
@@ -261,10 +263,12 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     }
 
     if ("assignedTo" in body) body.assignedTo = normalizeAssignedTo(body.assignedTo);
+    if ("assignedCollectors" in body) body.assignedCollectors = normalizeCollectors(body.assignedCollectors);
     const parts = [], args = [];
     const map = {
       status: "status",
       assignedTo: "assigned_to",
+      assignedCollectors: "assigned_collectors",
       storageLocationId: "storage_location_id",
       notes: "notes",
       dueAt: "due_at",
@@ -290,7 +294,7 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
         (!prevCollectionLat || !prevCollectionLng)) {
       const locNote = body.collectionLat && body.collectionLng ? ` @ ${body.collectionLat},${body.collectionLng}` : "";
       await env.DB.prepare("INSERT INTO chain_of_custody (id,sample_id,at,by_name,action,location_id) VALUES (?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(), s.id, now(), user.name, `Sample collected at ${s.collection_site}${locNote}`, s.storage_location_id).run();
+        .bind(crypto.randomUUID(), s.id, now(), user.name, `Sample collected${s.collection_site ? ` at ${s.collection_site}` : ""}${locNote}`, s.storage_location_id).run();
     }
 
     if ("storageLocationId" in body && prev !== (body.storageLocationId || "")) {
@@ -367,8 +371,8 @@ function validateSampleBody(body) {
   // Use httpError (400) so a malformed POST returns a proper validation error
   // instead of bubbling to the 500 handler and burning a correlation id on
   // what is just bad input — and so the client gets a readable message.
-  if (!body.clientName || !body.collectionSite || !body.sourceType) {
-    throw httpError("Project/client, site and source type are required", 400);
+  if (!body.clientName || !body.sourceType) {
+    throw httpError("Project/client and source type are required", 400);
   }
   if (!Array.isArray(body.requestedTests) || body.requestedTests.length === 0) {
     throw httpError("Choose at least one requested test", 400);

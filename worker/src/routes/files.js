@@ -22,7 +22,7 @@
 import { json, bodyJson, now, httpError } from "../lib/http.js";
 import { signDownloadUrl } from "../lib/crypto.js";
 import { addAudit, loadSampleFull } from "../lib/db.js";
-import { canReadSample, canCollect, requireRole } from "../lib/perms.js";
+import { canReadSample, canCollect, requireRole, FIELD_STEPS } from "../lib/perms.js";
 
 const INLINE_LIMIT_BYTES = 300 * 1024;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;      // 20 MB per file
@@ -196,6 +196,11 @@ export async function tryFiles(request, env, ctx, { path, method, user }) {
     const lat = form.get("lat") ? String(form.get("lat")) : null;
     const lng = form.get("lng") ? String(form.get("lng")) : null;
     const takenAt = form.get("takenAt") ? String(form.get("takenAt")) : null;
+    // The field photo is the collection act: while the bottle is in the field,
+    // only the sample's chosen collectors (or anyone allowed, if none chosen) may add it.
+    if (category === "Sample Photo" && FIELD_STEPS.includes(s.status) && !canCollect(user, s)) {
+      throw httpError("Only the collectors chosen for this sample can upload its photo", 403);
+    }
 
     // Validate everything up front so a single bad file rejects the whole
     // upload — avoids half-written state and gives a clear error.

@@ -15,14 +15,28 @@ export function canReadSample(user, sample) {
   return false;
 }
 
-// Field steps (photo + GPS collect, first logging into storage). Any collector
-// or analyst may do them while the bottle is still in the field phase, so the
-// team shares the trips; the sample's collector and custody rows record who did it.
+// Field steps (photo + GPS collect, first logging into storage), only while the
+// bottle is still in the field phase. If the admin chose collectors for the
+// sample (up to 3), only they may do it; otherwise any collector or analyst,
+// so the team shares the trips. Custody rows record who actually did it.
 export const FIELD_STEPS = ["Bottle Ready", "Sample Collected"];
+export function collectorNames(sample) {
+  return String(sample?.assigned_collectors ?? sample?.assignedCollectors ?? "")
+    .split(",").map(s => s.trim()).filter(Boolean);
+}
 export function canCollect(user, sample) {
   if (user.role === "admin") return true;
   if (!FIELD_STEPS.includes(sample?.status)) return false;
+  const chosen = collectorNames(sample);
+  if (chosen.length) return chosen.includes(user.name);
   return user.role === "collector" || user.role === "analyst";
+}
+
+// Validate incoming assignedCollectors: trim, dedupe, cap at 3.
+export function normalizeCollectors(v) {
+  const unique = [...new Set(String(v || "").split(",").map(x => x.trim()).filter(Boolean))];
+  if (unique.length > 3) throw httpError("At most 3 collectors can be chosen for a sample", 400);
+  return unique.join(", ");
 }
 
 // assignedTo may hold two analyst names, comma-separated
