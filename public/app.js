@@ -1680,7 +1680,7 @@ function _openResultSheet(sample) {
       h('th', { scope: 'col' }, '#'),
       h('th', { scope: 'col' }, 'Parameter'),
       h('th', { scope: 'col' }, 'Unit'),
-      h('th', { scope: 'col' }, 'Std.'),
+      h('th', { scope: 'col', title: 'Permissible limit (standard) that the average is checked against' }, 'Limit'),
       h('th', { scope: 'col', class: 'rep-group' }, 'R1'),
       h('th', { scope: 'col', class: 'rep-group' }, 'R2'),
       h('th', { scope: 'col', class: 'rep-group' }, 'R3'),
