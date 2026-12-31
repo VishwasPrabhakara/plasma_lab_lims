@@ -398,6 +398,7 @@ function renderDashboard() {
   // actually need to do: in-progress (my turn), awaiting approval (admin's
   // turn), and completed (done). Each sample row shows the target date and
   // flags overdue in red so the analyst sees priority at a glance.
+  let myCard = null, fieldCard = null;
   if (can('analyst') && !can('admin') && state.user?.name) {
     const myName = state.user.name;
     const mine = s.filter(x => assignedList(x).includes(myName));
@@ -406,7 +407,7 @@ function renderDashboard() {
     const awaiting   = mine.filter(x => ['Needs Review','Results Entered'].includes(x.status));
     const completed  = mine.filter(x => ['Approved','Disposed'].includes(x.status));
 
-    const myCard = h('section', { class: 'card my-queue' },
+    myCard = h('section', { class: 'card my-queue' },
       h('div', { class: 'card-header' },
         h('div', null,
           h('h3', { class: 'card-title' }, 'My queue'),
@@ -424,21 +425,18 @@ function renderDashboard() {
         myQueueGroup('Completed', completed, 'done', 'None completed yet.')
       )
     );
-    root.appendChild(myCard);
   }
 
   // Field queue ("Waiting for sampling"): bottles this person was chosen to
-  // collect come first, then bottles open to any analyst (no collectors
-  // chosen), then collected bottles still to log into storage.
+  // collect, then collected bottles still to log into storage.
   const me = state.user?.name;
   const fieldToCollect = s.filter(x => x.status === 'Bottle Ready' && canCollect(x));
   const assignedToMe = fieldToCollect.filter(x => collectorList(x).includes(me));
-  const openToAll = fieldToCollect.filter(x => collectorList(x).length === 0);
   const fieldToStore = s.filter(x => x.status === 'Sample Collected' && !x.storageLocationId && canCollect(x));
-  if (me && !can('admin') && (can('collector') || assignedToMe.length || openToAll.length || fieldToStore.length)) {
+  if (me && !can('admin') && (can('collector') || assignedToMe.length || fieldToStore.length)) {
     const done = s.filter(x => !fieldToCollect.includes(x) && !fieldToStore.includes(x)
       && (x.chainOfCustody || []).some(c => c.by === me && /^Sample collected/.test(c.action || '')));
-    root.appendChild(h('section', { class: 'card my-queue' },
+    fieldCard = h('section', { class: 'card my-queue' },
       h('div', { class: 'card-header' },
         h('div', null,
           h('h3', { class: 'card-title' }, 'Waiting for sampling'),
@@ -450,11 +448,14 @@ function renderDashboard() {
       ),
       h('div', { class: 'card-body my-queue-body' },
         myQueueGroup('Assigned to you — take the photo at the site', assignedToMe, 'needs-you', 'No bottles assigned to you.'),
-        openToAll.length ? myQueueGroup('Open to any analyst', openToAll, 'waiting', '') : null,
         myQueueGroup('Collected — log into storage', fieldToStore, 'waiting', 'Nothing waiting for storage.'),
         myQueueGroup('Collected by me', done, 'done', 'None yet.')
       )
-    ));
+    );
+  }
+  // Collection (left) and analysis (right) side by side; one card takes the full width.
+  if (fieldCard || myCard) {
+    root.appendChild(h('div', { class: 'dash-two-col' + (fieldCard && myCard ? '' : ' single') }, fieldCard, myCard));
   }
 
   root.appendChild(h('section', { class: 'metric-grid' },
