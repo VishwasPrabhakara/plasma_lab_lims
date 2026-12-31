@@ -10,7 +10,7 @@ import {
   addAudit, loadSampleFull, nextSampleCode, storageIsAvailable
 } from "../lib/db.js";
 import {
-  requireRole, canReadSample, canWorkOnSample, canCollect, normalizeAssignedTo
+  requireRole, canReadSample, canWorkOnSample, canCollect, normalizeAssignedTo, resultProducers
 } from "../lib/perms.js";
 import QRCode from "qrcode";
 
@@ -106,7 +106,10 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     if (!site) throw httpError("Sampling site required", 400);
     await env.DB.prepare(`
       UPDATE samples SET collection_site = ?, status = 'Sample Collected', workflow_stage = 'Sample Collected',
-        collector = ?, collected_at = ?, collection_lat = ?, collection_lng = ?, updated_at = ? WHERE id = ?
+        collector = ?, collected_at = ?,
+        -- a re-taken photo without a GPS fix keeps the earlier coordinates
+        collection_lat = COALESCE(?, collection_lat), collection_lng = COALESCE(?, collection_lng),
+        updated_at = ? WHERE id = ?
     `).bind(
       // "Collected by" is whoever actually did the field step.
       site, user.name, body.collectedAt || now(),
@@ -161,14 +164,14 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
       throw httpError("Signature password did not match. Approval refused.", 401);
     }
     const s = await requireSample(env, path[2]);
-    // M5 four-eyes rule: approver must differ from the admin who received
-    // the sample. Disable by setting APPROVE_ALLOW_SELF=true (single-admin
-    // labs during ramp-up). received_by was written as user.name.
-    if (!env.APPROVE_ALLOW_SELF && s.received_by === user.name) {
-      throw httpError("Four-eyes rule: approval must be by a different admin from the one who received this sample.", 403);
+    const resultRows = (await env.DB.prepare("SELECT analyst, replicates FROM sample_results WHERE sample_id = ?").bind(s.id).all()).results || [];
+    if (resultRows.length === 0) throw httpError("Enter results before approval", 400);
+    // M5 four-eyes rule: nobody approves results they produced. The approver
+    // must not be an assigned analyst, the person who saved results, or a
+    // replicate analyst. Disable with APPROVE_ALLOW_SELF=true (tiny labs only).
+    if (!env.APPROVE_ALLOW_SELF && resultProducers(s, resultRows).has(user.name)) {
+      throw httpError("Four-eyes rule: you worked on this sample's results, so a different admin must approve them.", 403);
     }
-    const resultCount = (await env.DB.prepare("SELECT COUNT(*) AS n FROM sample_results WHERE sample_id = ?").bind(s.id).first()).n;
-    if (resultCount === 0) throw httpError("Enter results before approval", 400);
     const t = now();
     const reason = (body.reason || "").trim();
     await env.DB.batch([

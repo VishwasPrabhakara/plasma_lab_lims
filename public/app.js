@@ -1137,19 +1137,19 @@ function samplePhotoCard(sample) {
     try {
       await api(`/api/samples/${sample.id}/files`, { method: 'POST', body: fd });
 
-      // If the sample is still Bottle Ready and we captured GPS, treat the
-      // upload as the field-collection act: fire /collect so the sample's
-      // own GPS, sampled-at and status (→ Sample Collected) are updated.
-      // The Identity panel reads from those sample columns, so this is what
-      // makes the Sampling GPS / Sampled at rows populate on the next render.
+      // In the field phase the photo IS the collection act: fire /collect so
+      // the sample's own GPS, sampled-at and status (→ Sample Collected) are
+      // updated. A re-taken photo on a Sample Collected bottle refreshes the
+      // GPS too. Without a GPS fix the bottle still moves on (server keeps any
+      // earlier coordinates) and the user is told to allow location access.
       let advancedToCollected = false;
-      if (sample.status === 'Bottle Ready' && lat && lng && sample.collectionSite) {
+      if (inFieldPhase && canCollect(sample) && sample.collectionSite && (lat || sample.status === 'Bottle Ready')) {
         try {
           const collectBody = {
             collectionSite: sample.collectionSite,
             collectedAt: takenAt,
-            collectionLat: lat,
-            collectionLng: lng
+            collectionLat: lat || null,
+            collectionLng: lng || null
           };
           await api(`/api/samples/${sample.id}/collect`, {
             method: 'POST', body: JSON.stringify(collectBody)
@@ -1163,10 +1163,14 @@ function samplePhotoCard(sample) {
       }
 
       await load();
+      if (inFieldPhase && !lat) {
+        notify({ type: 'warn', title: 'GPS not captured',
+          description: 'Allow location access for this site in your browser (and turn on phone location), then retake the photo to record the sampling GPS.' });
+      }
       const gpsBit = lat ? ` · GPS ${lat}, ${lng} (±${accuracy}m)` : '';
       notify({
         type: 'success',
-        title: advancedToCollected ? 'Sample collected' : (photo ? 'Photo replaced' : 'Photo attached'),
+        title: advancedToCollected ? (sample.status === 'Bottle Ready' ? 'Sample collected' : 'Photo replaced · sampling GPS updated') : (photo ? 'Photo replaced' : 'Photo attached'),
         description: advancedToCollected
           ? `${sample.sampleCode} marked collected at ${new Date(takenAt).toLocaleString()}${gpsBit}`
           : `Captured ${new Date(takenAt).toLocaleString()}${gpsBit}`

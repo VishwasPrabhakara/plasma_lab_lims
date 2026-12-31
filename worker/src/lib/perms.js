@@ -49,3 +49,14 @@ export function normalizeAssignedTo(v) {
   }
   return unique.join(", ");
 }
+
+// Everyone who produced a sample's results: assigned analysts, whoever saved
+// result rows, and per-replicate analysts. Used by the four-eyes approval rule.
+export function resultProducers(sample, resultRows) {
+  const names = new Set(assignedNames(sample));
+  for (const r of resultRows || []) {
+    if (r.analyst) names.add(r.analyst);
+    try { (JSON.parse(r.replicates || "[]") || []).forEach(x => x?.analyst && names.add(x.analyst)); } catch { /* legacy row */ }
+  }
+  return names;
+}
