@@ -2242,6 +2242,13 @@ $('#approvalForm').addEventListener('submit', safe(async e => {
     throw err;
   }
 }));
+// From the approval dialog: send the results back to the analysts with a reason (no password needed).
+$('#approvalRejectBtn').addEventListener('click', () => {
+  const sample = state.pendingApproval; if (!sample) return;
+  $('#approvalDialog').close();
+  state.pendingApproval = null;
+  rejectSample(sample);
+});
 function rejectSample(sample) {
   state.pendingReject = sample;
   $('#rejectTitle').textContent = 'Send ' + sample.sampleCode + ' back to analyst';
