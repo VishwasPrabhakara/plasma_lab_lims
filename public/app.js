@@ -223,7 +223,8 @@ async function load() {
   state.alerts = data.alerts || null;
   if (can('admin')) { state.exports = data.files || []; state.health = data.health || null; }
   else { state.exports = []; state.health = null; }
-  localStorage.setItem('plasma-lab-cache', JSON.stringify(data));
+  // The old full-data cache was never read, overflowed storage and left lab data on devices: drop it.
+  try { localStorage.removeItem('plasma-lab-cache'); } catch { /* storage blocked */ }
   if (!state.selectedId && state.samples[0]) state.selectedId = state.samples[0].id;
   updateUserBlock();
   render();
