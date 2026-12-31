@@ -427,28 +427,31 @@ function renderDashboard() {
     root.appendChild(myCard);
   }
 
-  // Collector's field queue: bottles to collect, then bottles to log into storage.
+  // Field queue ("Waiting for sampling"): bottles this person was chosen to
+  // collect come first, then bottles open to any analyst (no collectors
+  // chosen), then collected bottles still to log into storage.
+  const me = state.user?.name;
   const fieldToCollect = s.filter(x => x.status === 'Bottle Ready' && canCollect(x));
+  const assignedToMe = fieldToCollect.filter(x => collectorList(x).includes(me));
+  const openToAll = fieldToCollect.filter(x => collectorList(x).length === 0);
   const fieldToStore = s.filter(x => x.status === 'Sample Collected' && !x.storageLocationId && canCollect(x));
-  if (state.user?.name && (can('collector') || (can('analyst') && (fieldToCollect.length || fieldToStore.length)))) {
-    // Shared team queue: collectors and analysts see all bottles still in the field phase.
-    const me = state.user.name;
-    const toCollect = fieldToCollect;
-    const toStore = fieldToStore;
-    const done = s.filter(x => !toCollect.includes(x) && !toStore.includes(x)
+  if (me && !can('admin') && (can('collector') || assignedToMe.length || openToAll.length || fieldToStore.length)) {
+    const done = s.filter(x => !fieldToCollect.includes(x) && !fieldToStore.includes(x)
       && (x.chainOfCustody || []).some(c => c.by === me && /^Sample collected/.test(c.action || '')));
-    const mine = [...toCollect, ...toStore];
     root.appendChild(h('section', { class: 'card my-queue' },
       h('div', { class: 'card-header' },
         h('div', null,
-          h('h3', { class: 'card-title' }, 'Field collection'),
+          h('h3', { class: 'card-title' }, 'Waiting for sampling'),
           h('div', { class: 'card-subtitle muted text-sm' },
-            mine.length === 0 ? 'No bottles waiting in the field right now.' : `${mine.length} bottle${mine.length === 1 ? '' : 's'} waiting for the field team`)
+            assignedToMe.length
+              ? `${assignedToMe.length} bottle${assignedToMe.length === 1 ? '' : 's'} assigned to you to collect`
+              : 'No bottles assigned to you to collect right now.')
         )
       ),
       h('div', { class: 'card-body my-queue-body' },
-        myQueueGroup('To collect — take the photo at the site', toCollect, 'needs-you', 'Nothing waiting to be collected.'),
-        myQueueGroup('Collected — log into storage', toStore, 'waiting', 'Nothing waiting for storage.'),
+        myQueueGroup('Assigned to you — take the photo at the site', assignedToMe, 'needs-you', 'No bottles assigned to you.'),
+        openToAll.length ? myQueueGroup('Open to any analyst', openToAll, 'waiting', '') : null,
+        myQueueGroup('Collected — log into storage', fieldToStore, 'waiting', 'Nothing waiting for storage.'),
         myQueueGroup('Collected by me', done, 'done', 'None yet.')
       )
     ));
