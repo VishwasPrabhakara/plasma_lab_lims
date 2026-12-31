@@ -12,6 +12,7 @@ import { state, clearSessionState } from "./src/state.js";
 import { $, $$, esc, h, statusClass, roleLabel, initials, fmtDate } from "./src/utils/dom.js";
 import { computeRepStats } from "./src/utils/stats.js";
 import { compressImage } from "./src/utils/image.js";
+import { getBestPosition } from "./src/utils/geo.js";
 import { api, apiUrl, mediaUrl, fetchSignedMediaUrl, signedHref, registerSessionExpiredHandler } from "./src/api/client.js";
 import { notify, confirmDialog, installConfirmClickHandler } from "./src/components/notify.js";
 import {
@@ -1110,20 +1111,10 @@ function samplePhotoCard(sample) {
     // field phase, GPS would just be lab coordinates — skip it.
     const inFieldPhase = sample.status === 'Bottle Ready' || sample.status === 'Sample Collected';
     let lat = '', lng = '', accuracy = '';
-    if (inFieldPhase && 'geolocation' in navigator) {
-      status.textContent = 'Fetching GPS…';
-      await new Promise(resolve => {
-        navigator.geolocation.getCurrentPosition(
-          pos => {
-            lat = pos.coords.latitude.toFixed(6);
-            lng = pos.coords.longitude.toFixed(6);
-            accuracy = Math.round(pos.coords.accuracy);
-            resolve();
-          },
-          () => resolve(),            // on error, upload without GPS
-          { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-        );
-      });
+    if (inFieldPhase) {
+      status.textContent = 'Getting an accurate GPS fix…';
+      const pos = await getBestPosition({ onUpdate: m => { status.textContent = `Getting an accurate GPS fix… ±${m} m`; } });
+      if (pos) ({ lat, lng, accuracy } = pos);
     }
 
     status.textContent = 'Uploading photo…';
@@ -1163,6 +1154,10 @@ function samplePhotoCard(sample) {
       }
 
       await load();
+      if (lat && accuracy > 100) {
+        notify({ type: 'warn', title: `GPS is approximate (±${accuracy} m)`,
+          description: 'This device has no precise GPS fix (laptops use Wi-Fi location). For the real site position, take the photo on a phone outdoors with location on.' });
+      }
       if (inFieldPhase && !lat) {
         notify({ type: 'warn', title: 'GPS not captured',
           description: 'Allow location access for this site in your browser (and turn on phone location), then retake the photo to record the sampling GPS.' });
@@ -2658,20 +2653,11 @@ async function scanQuickMarkCollected(sample) {
   const gpsStatus = h('div', { class: 'muted text-sm', style: { padding: '10px', background: 'var(--surface-2)', borderRadius: 'var(--r-sm)', marginBottom: '12px' } }, 'Fetching GPS…');
   body.appendChild(gpsStatus);
   let lat = '', lng = '', accuracy = '';
-  if ('geolocation' in navigator) {
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        lat = pos.coords.latitude.toFixed(6);
-        lng = pos.coords.longitude.toFixed(6);
-        accuracy = Math.round(pos.coords.accuracy);
-        gpsStatus.textContent = `GPS captured: ${lat}, ${lng}  (±${accuracy}m)`;
-      },
-      err => { gpsStatus.textContent = `GPS unavailable — ${err.message}. Sample will still record without coordinates.`; },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-    );
-  } else {
-    gpsStatus.textContent = 'GPS not supported on this browser.';
-  }
+  getBestPosition({ onUpdate: m => { gpsStatus.textContent = `Getting an accurate GPS fix… ±${m} m`; } }).then(pos => {
+    if (!pos) { gpsStatus.textContent = 'GPS unavailable: allow location access. The sample will still record without coordinates.'; return; }
+    ({ lat, lng, accuracy } = pos);
+    gpsStatus.textContent = `GPS captured: ${lat}, ${lng}  (±${accuracy} m)${accuracy > 100 ? ' · approximate, use a phone outdoors for a precise fix' : ''}`;
+  });
   // Photo picker — hidden, triggered by button
   const photoInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: { display: 'none' }, id: 'collectPhoto' });
   body.appendChild(photoInput);
