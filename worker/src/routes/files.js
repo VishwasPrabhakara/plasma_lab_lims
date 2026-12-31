@@ -158,6 +158,11 @@ async function assertCanReadDownloadPath(env, user, path) {
     if (!s || !canReadSample(user, s)) throw httpError("Not allowed to download this resource", 403);
     return;
   }
+  // /api/exports/:file — saved backups, admins only.
+  if (parts[0] === "api" && parts[1] === "exports" && parts[2] && parts.length === 3) {
+    requireRole(user, "admin");
+    return;
+  }
   // /api/media/<key> — look up the file row by r2_key.
   if (parts[0] === "api" && parts[1] === "media" && parts.length >= 3) {
     const key = parts.slice(2).join("/");

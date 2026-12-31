@@ -4046,7 +4046,7 @@ $('#backupBtn').onclick = safe(async () => {
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = `plasma-lab-backup-${new Date().toISOString().slice(0,10)}.html`; a.click();
+  a.href = url; a.download = `plasma-lab-backup-${new Date().toISOString().slice(0,10)}.json`; a.click();
   URL.revokeObjectURL(url);
   notify({ type: 'success', title: 'Backup downloaded' });
 });

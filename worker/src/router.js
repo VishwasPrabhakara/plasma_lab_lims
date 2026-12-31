@@ -25,6 +25,7 @@ import { tryResults } from "./routes/results.js";
 import { tryFiles } from "./routes/files.js";
 import { tryArchive } from "./routes/archive.js";
 import { tryAuditArchive } from "./routes/audit-archive.js";
+import { tryBackup } from "./routes/backup.js";
 
 // Public routes that need no auth.
 const PUBLIC_ROUTES = [tryAuth];
@@ -32,7 +33,7 @@ const PUBLIC_ROUTES = [tryAuth];
 // Private routes. Order: fast-path first, heavy routes later.
 const PRIVATE_ROUTES = [
   trySignOut, tryBootstrap, tryUsers, tryMaster,
-  trySamples, tryResults, tryFiles, tryArchive, tryAuditArchive
+  trySamples, tryResults, tryFiles, tryArchive, tryAuditArchive, tryBackup
 ];
 
 // Path-shape prefixes a private route *might* claim.
@@ -40,7 +41,7 @@ const PRIVATE_PATH_PREFIXES = [
   "api/sign-out", "api/bootstrap", "api/alerts",
   "api/users", "api/people", "api/storage-locations", "api/tests",
   "api/samples", "api/search-sample",
-  "api/media", "api/archive", "api/audit", "api/download-url", "api/exports"
+  "api/media", "api/archive", "api/audit", "api/download-url", "api/exports", "api/backup"
 ];
 
 // GET paths that accept short-lived `?sig=&exp=` in place of Bearer auth.
@@ -55,6 +56,8 @@ function signatureBypassAllowed(path, method) {
   if (path[1] === "media") return true;
   // /api/files/:id
   if (path[1] === "files" && path[2]) return true;
+  // /api/exports/:file (saved backups; admin-only at signing)
+  if (path[1] === "exports" && path[2] && path.length === 3) return true;
   return false;
 }
 

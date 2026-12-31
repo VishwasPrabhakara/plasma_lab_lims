@@ -2,6 +2,7 @@
 // Bootstrap is what the frontend calls once after login; alerts is the live
 // re-fetch used by the dashboard.
 
+import { listExports } from "./backup.js";
 import { json } from "../lib/http.js";
 import { loadSamplesFull, rowToPublicUser } from "../lib/db.js";
 
@@ -55,7 +56,7 @@ export async function tryBootstrap(request, env, ctx, { path, method, user }) {
         detail: a.detail
       })),
       alerts: computeAlerts(samples),
-      files: [],
+      files: user.role === "admin" ? await listExports(env).catch(() => []) : [],
       health: user.role === "admin" ? {
         database: "Cloudflare D1",
         samples: samples.length,
