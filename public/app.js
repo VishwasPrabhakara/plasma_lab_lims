@@ -1295,13 +1295,16 @@ function overviewTab(sample) {
   if (!canWorkOn(sample)) {
     const who = sample.assignedTo ? `assigned to ${sample.assignedTo}` : 'not yet assigned';
     const isCollector = canCollect(sample) && !can('admin');
+    // Whoever was chosen to collect it, or did collect it, can fix the site name until approval.
+    const canEditSite = isCollector || ((collectorList(sample).includes(state.user?.name) || sample.collector === state.user?.name)
+      && !['Approved', 'Disposed'].includes(sample.status));
     const wrap = h('div', { class: 'card' }, h('div', { class: 'card-body' },
       h('strong', null, isCollector ? 'Collector steps' : 'Read-only view'),
       h('div', { class: 'muted text-sm', style: { marginTop: '6px', marginBottom: '16px' } },
         isCollector
           ? 'Take the bottle photo at the site (GPS and time are captured automatically), then log the bottle into storage when you are back in the lab.'
           : `This sample is ${who}. Ask an admin to reassign it to you to change status, dates, or enter results.`),
-      isCollector ? h('div', { class: 'storage-move-row', style: { marginBottom: '16px' } },
+      canEditSite ? h('div', { class: 'storage-move-row', style: { marginBottom: '16px' } },
         h('div', { class: 'field', style: { gridColumn: 'span 2' } },
           h('label', { class: 'field-label', for: 'collectorSite' }, 'Sampling site (correct it if the GPS name is wrong)'),
           h('input', { class: 'input', id: 'collectorSite', list: 'siteList', autocomplete: 'off', value: sample.collectionSite || '' })

@@ -10,7 +10,7 @@ import {
   addAudit, loadSampleFull, nextSampleCode, storageIsAvailable
 } from "../lib/db.js";
 import {
-  requireRole, canReadSample, canWorkOnSample, canCollect, normalizeAssignedTo, normalizeCollectors, resultProducers
+  requireRole, canReadSample, canWorkOnSample, canCollect, collectorNames, normalizeAssignedTo, normalizeCollectors, resultProducers
 } from "../lib/perms.js";
 import QRCode from "qrcode";
 import { placeNameFromGps } from "../lib/geo.js";
@@ -220,7 +220,9 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     const body = await bodyJson(request);
     // The sample's collectors may also correct the site name (e.g. a wrong GPS lookup), nothing else.
     const siteOnly = Object.keys(body).length > 0 && Object.keys(body).every(k => k === "collectionSite" || k === "reasonForChange");
-    if (!canWorkOnSample(user, s) && !(siteOnly && canCollect(user, s))) throw httpError("Not allowed for this sample", 403);
+    const isItsCollector = collectorNames(s).includes(user.name) || s.collector === user.name;
+    const siteEditable = canCollect(user, s) || (isItsCollector && !["Approved", "Disposed"].includes(s.status));
+    if (!canWorkOnSample(user, s) && !(siteOnly && siteEditable)) throw httpError("Not allowed for this sample", 403);
     if ("collectionSite" in body) body.collectionSite = String(body.collectionSite || "").trim().slice(0, 200);
 
     if ("status" in body && !PATCH_ALLOWED_STATUSES.has(body.status)) {
