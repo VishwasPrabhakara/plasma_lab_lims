@@ -1301,6 +1301,17 @@ function overviewTab(sample) {
         isCollector
           ? 'Take the bottle photo at the site (GPS and time are captured automatically), then log the bottle into storage when you are back in the lab.'
           : `This sample is ${who}. Ask an admin to reassign it to you to change status, dates, or enter results.`),
+      isCollector ? h('div', { class: 'storage-move-row', style: { marginBottom: '16px' } },
+        h('div', { class: 'field', style: { gridColumn: 'span 2' } },
+          h('label', { class: 'field-label', for: 'collectorSite' }, 'Sampling site (correct it if the GPS name is wrong)'),
+          h('input', { class: 'input', id: 'collectorSite', list: 'siteList', autocomplete: 'off', value: sample.collectionSite || '' })
+        ),
+        h('button', { class: 'btn', type: 'button', onclick: safe(async () => {
+          const updated = await api(`/api/samples/${sample.id}`, { method: 'PATCH', body: JSON.stringify({ collectionSite: $('#collectorSite').value }) });
+          Object.assign(sample, updated); await load();
+          notify({ type: 'success', title: 'Site updated', description: `${sample.sampleCode}: ${sample.collectionSite || '—'}` });
+        }) }, h('span', { class: 'btn-label' }, 'Save site'))
+      ) : null,
       h('div', { class: 'storage-move-row' },
         h('div', { class: 'field' },
           h('label', { class: 'field-label', for: 'moveStorage' }, isCollector ? 'Log into storage' : 'Move to different storage'),
@@ -1333,6 +1344,7 @@ function overviewTab(sample) {
         fieldWith('Analysts (pick 2)', analystMultiPicker(sample.assignedTo || '', 'editAnalyst')),
         can('admin') ? fieldWith('Collectors (up to 3)', analystMultiPicker(sample.assignedCollectors || '', 'editCollectors', collectorPick())) : null,
         fieldWith('Current storage', storageSelect(sample.storageLocationId, 'editStorage')),
+        fieldWith('Sampling site', h('input', { class: 'input', id: 'editSite', list: 'siteList', autocomplete: 'off', value: sample.collectionSite || '', placeholder: 'Filled from GPS; correct it if wrong' })),
         fieldWith('Target completion', h('input', { class: 'input', id: 'editDueAt', type: 'datetime-local', value: toDateTimeLocal(sample.dueAt) })),
         h('div', { class: 'field' },
           h('label', { class: 'field-label', for: 'editCollectionLat' }, 'Collection Latitude'),
@@ -1492,6 +1504,7 @@ async function saveWorkflowUpdate(sample) {
       assignedTo: $('#editAnalyst').value,
       ...($('#editCollectors') ? { assignedCollectors: $('#editCollectors').value } : {}),
       storageLocationId: $('#editStorage').value,
+      collectionSite: $('#editSite')?.value ?? sample.collectionSite,
       dueAt: $('#editDueAt').value ? new Date($('#editDueAt').value).toISOString() : '',
       notes: $('#editNotes').value,
       reasonForChange: $('#editReason').value,

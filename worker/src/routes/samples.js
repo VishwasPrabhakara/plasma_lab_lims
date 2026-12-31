@@ -217,8 +217,11 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
      muddying attribution. */
   if (method === "PATCH" && path[0] === "api" && path[1] === "samples" && path.length === 3) {
     const s = await requireSample(env, path[2]);
-    if (!canWorkOnSample(user, s)) throw httpError("Not allowed for this sample", 403);
     const body = await bodyJson(request);
+    // The sample's collectors may also correct the site name (e.g. a wrong GPS lookup), nothing else.
+    const siteOnly = Object.keys(body).length > 0 && Object.keys(body).every(k => k === "collectionSite" || k === "reasonForChange");
+    if (!canWorkOnSample(user, s) && !(siteOnly && canCollect(user, s))) throw httpError("Not allowed for this sample", 403);
+    if ("collectionSite" in body) body.collectionSite = String(body.collectionSite || "").trim().slice(0, 200);
 
     if ("status" in body && !PATCH_ALLOWED_STATUSES.has(body.status)) {
       throw httpError(
@@ -269,6 +272,7 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
       status: "status",
       assignedTo: "assigned_to",
       assignedCollectors: "assigned_collectors",
+      collectionSite: "collection_site",
       storageLocationId: "storage_location_id",
       notes: "notes",
       dueAt: "due_at",
@@ -306,6 +310,10 @@ export async function trySamples(request, env, ctx, { url, path, method, user })
     if ("assignedTo" in body && body.assignedTo) {
       await env.DB.prepare("INSERT INTO chain_of_custody (id,sample_id,at,by_name,action,location_id) VALUES (?,?,?,?,?,?)")
         .bind(crypto.randomUUID(), s.id, now(), user.name, `Assigned to ${body.assignedTo}`, s.storage_location_id).run();
+    }
+    if ("collectionSite" in body && body.collectionSite !== (s.collection_site || "")) {
+      await env.DB.prepare("INSERT INTO chain_of_custody (id,sample_id,at,by_name,action,location_id) VALUES (?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(), s.id, now(), user.name, `Site changed from "${s.collection_site || "—"}" to "${body.collectionSite || "—"}"`, s.storage_location_id).run();
     }
     const changed = Object.keys(body).join(", ");
     await addAudit(env, user, "Modified sample", "sample", s.id, `${s.sample_code}: ${changed}`);
