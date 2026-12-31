@@ -1004,7 +1004,8 @@ function renderSampleDetail(root, sample) {
   const details = h('div', { class: 'card', style: { marginBottom: '16px' } });
   details.appendChild(h('div', { class: 'card-body' },
     h('div', { class: 'detail-body' },
-      samplePhotoCard(sample),
+      // Left: photo with the QR panel under it, so the column isn't empty space.
+      h('div', { class: 'detail-left' }, samplePhotoCard(sample), sampleQrPanel(sample)),
       h('div', { class: 'stack detail-right' },
         // Stat strip: the 4 things every reviewer asks for first.
         h('div', { class: 'detail-stat-strip' },
@@ -1013,10 +1014,8 @@ function renderSampleDetail(root, sample) {
           statTile('Analyst' + (assignedList(sample).length > 1 ? 's' : ''), sample.assignedTo || 'Unassigned'),
           statTile('Storage', storage)
         ),
-        h('div', { class: 'facts-grouped' },
-          h('div', { class: 'facts-group' },
-            h('div', { class: 'facts-group-head' }, 'Identity'),
-            h('div', { class: 'facts' },
+        // One compact grid instead of three stacked boxes: same facts, a third of the height.
+        h('div', { class: 'facts-compact' },
               factEl('Project / client', sample.clientName),
               factEl('Site', sample.collectionSite),
               factEl('Source', sample.sourceType),
@@ -1034,32 +1033,19 @@ function renderSampleDetail(root, sample) {
                 : (sample.status === 'Bottle Ready' ? 'Not collected yet' : '—')),
               factEl('Sampled at', sample.collectedAt
                 ? fmtDate(sample.collectedAt)
-                : (sample.status === 'Bottle Ready' ? 'Not collected yet' : '—'))
-            )
-          ),
-          h('div', { class: 'facts-group' },
-            h('div', { class: 'facts-group-head' }, 'Custody'),
-            h('div', { class: 'facts' },
+                : (sample.status === 'Bottle Ready' ? 'Not collected yet' : '—')),
               factEl('Collectors', collectorList(sample).join(', ') || 'Any analyst'),
               factEl('Collected by', sample.collector || (sample.status === 'Bottle Ready' ? 'Not collected yet' : '—')),
-              factEl('Retention', sample.retentionStatus || 'Active')
-            )
-          ),
-          h('div', { class: 'facts-group' },
-            h('div', { class: 'facts-group-head' }, 'Timeline'),
-            h('div', { class: 'facts' },
+              factEl('Retention', sample.retentionStatus || 'Active'),
               factEl('Bottle labelled', fmtDate(sample.createdAt || sample.receivedAt)),
               factEl('Last updated', fmtDate(sample.updatedAt || sample.receivedAt))
-            )
-          )
         ),
         h('div', { class: 'readiness' },
           h('span', { class: 'ready-item', 'data-done': String(hasStorage) }, `Storage ${hasStorage ? 'set' : 'needed'}`),
           h('span', { class: 'ready-item', 'data-done': String(hasBook) }, `Written record ${hasBook ? 'uploaded' : 'needed'}`),
           h('span', { class: 'ready-item', 'data-done': String(hasResults) }, `Results ${hasResults ? 'entered' : 'needed'}`),
           h('span', { class: 'ready-item', 'data-done': String(sample.status === 'Approved') }, `Approval ${sample.status === 'Approved' ? 'done' : 'pending'}`)
-        ),
-        sampleQrPanel(sample)
+        )
       )
     )
   ));
@@ -1314,15 +1300,15 @@ function overviewTab(sample) {
         isCollector
           ? 'Take the bottle photo at the site (GPS and time are captured automatically), then log the bottle into storage when you are back in the lab.'
           : `This sample is ${who}. Ask an admin to reassign it to you to change status, dates, or enter results.`),
-      h('div', { class: 'field' },
-        h('label', { class: 'field-label', for: 'moveStorage' }, isCollector ? 'Log into storage' : 'Move to different storage (allowed for any analyst)'),
-        storageSelect(sample.storageLocationId, 'moveStorage')
-      ),
-      h('div', { class: 'field' },
-        h('label', { class: 'field-label', for: 'moveStorageReason' }, 'Reason (optional)'),
-        h('input', { class: 'input', id: 'moveStorageReason', placeholder: 'e.g. freed the shelf for today\'s new batch' })
-      ),
-      h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+      h('div', { class: 'storage-move-row' },
+        h('div', { class: 'field' },
+          h('label', { class: 'field-label', for: 'moveStorage' }, isCollector ? 'Log into storage' : 'Move to different storage'),
+          storageSelect(sample.storageLocationId, 'moveStorage')
+        ),
+        h('div', { class: 'field' },
+          h('label', { class: 'field-label', for: 'moveStorageReason' }, 'Reason (optional)'),
+          h('input', { class: 'input', id: 'moveStorageReason', placeholder: 'e.g. freed the shelf for today\'s new batch' })
+        ),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => moveStorage(sample) }, h('span',{class:'btn-label'},'Move storage'))
       )
     ));
