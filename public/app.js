@@ -144,6 +144,23 @@ function safe(handler) {
 /* Auth view control                                                      */
 /* ---------------------------------------------------------------------- */
 function showApp() { $('#authView').classList.add('hidden'); $('#appView').classList.remove('hidden'); }
+// Sign-in / boot: keep the app hidden behind a loading screen until this
+// user's data and role have loaded and rendered, so the previous account's
+// screens (e.g. admin views after switching to an analyst) never flash.
+async function enterApp() {
+  $('#authView').classList.add('hidden');
+  $('#appView').classList.add('hidden');
+  $('#appLoading').classList.remove('hidden');
+  try {
+    await load();
+    showApp();
+  } catch (e) {
+    showAuth();   // never leave a blank screen if loading fails
+    throw e;
+  } finally {
+    $('#appLoading').classList.add('hidden');
+  }
+}
 function showAuth() { $('#authView').classList.remove('hidden'); $('#appView').classList.add('hidden'); showSlide('login'); }
 function showSlide(name) {
   $$('.auth-slide').forEach(el => el.classList.remove('is-active'));
@@ -3888,8 +3905,7 @@ $('#loginForm').onsubmit = safe(async e => {
   } else {
     localStorage.removeItem('plasma-lab-remember-email');
   }
-  showApp();
-  await load();
+  await enterApp();
   notify({ type: 'success', title: 'Signed in' });
 });
 
@@ -3951,8 +3967,7 @@ $('#signupForm').onsubmit = safe(async e => {
     // First user path — server returned a token, log them straight in.
     state.token = data.token;
     sessionStorage.setItem('plasma-lab-token', data.token);
-    showApp();
-    await load();
+    await enterApp();
     notify({ type: 'success', title: 'Account created', description: 'Signed in as first admin.' });
   } else {
     notify({
@@ -4042,8 +4057,7 @@ if (rememberedEmail) {
 
 // Boot
 if (state.token) {
-  showApp();
-  load().catch(() => { clearSession(); showAuth(); });
+  enterApp().catch(() => { clearSession(); showAuth(); });
 } else {
   showAuth();
 }

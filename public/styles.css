@@ -3364,3 +3364,18 @@ dialog.dialog { border: 1px solid var(--border); }
 .storage-move-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s-3); align-items: end; }
 .storage-move-row .field { margin: 0; }
 @media (max-width: 720px) { .storage-move-row { grid-template-columns: 1fr; } }
+
+/* Full-screen loading while a user's data loads after sign-in */
+.app-loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--bg); z-index: 50; }
+.app-loading.hidden { display: none; }
+.app-loading-spinner { width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: app-spin 0.8s linear infinite; }
+.app-loading-text { color: var(--text-muted); font-size: var(--fs-sm); }
+@keyframes app-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .app-loading-spinner { animation-duration: 2.4s; } }
+
+/* Results sheet squashed to a sliver: .dialog-body is a grid with a fixed
+   height, and its auto rows shrank the scrollable .result-grid to ~0 when the
+   form is taller than the dialog. Rows keep their content height (the dialog
+   body scrolls instead) and the grid gets a sensible height of its own. */
+.dialog-body { grid-auto-rows: max-content; }
+.result-grid { min-height: 260px; max-height: 62vh; }

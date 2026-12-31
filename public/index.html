@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="styles.css?v=refactor30">
+  <link rel="stylesheet" href="styles.css?v=refactor32">
   <script>
     // Restore theme preference before paint
     try {
@@ -288,6 +288,10 @@
   <!-- ================================================================== -->
   <!-- APP SHELL                                                          -->
   <!-- ================================================================== -->
+  <div class="app-loading hidden" id="appLoading" role="status" aria-live="polite">
+    <div class="app-loading-spinner" aria-hidden="true"></div>
+    <div class="app-loading-text">Loading your workspace…</div>
+  </div>
   <div class="app hidden" id="appView">
 
     <!-- Left nav (desktop) — role-adaptive, filled by JS -->
@@ -680,6 +684,6 @@
     })();
   </script>
   <script src="config.js"></script>
-  <script type="module" src="app.js?v=refactor38"></script>
+  <script type="module" src="app.js?v=refactor39"></script>
 </body>
 </html>
