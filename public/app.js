@@ -13,6 +13,7 @@ import { $, $$, esc, h, statusClass, roleLabel, initials, fmtDate } from "./src/
 import { computeRepStats } from "./src/utils/stats.js";
 import { compressImage } from "./src/utils/image.js";
 import { getBestPosition } from "./src/utils/geo.js";
+import { readExifGps } from "./src/utils/exifGps.js";
 import { api, apiUrl, mediaUrl, fetchSignedMediaUrl, signedHref, registerSessionExpiredHandler } from "./src/api/client.js";
 import { notify, confirmDialog, installConfirmClickHandler } from "./src/components/notify.js";
 import {
@@ -1091,10 +1092,18 @@ function samplePhotoCard(sample) {
   const photo = photos[0];
   const previousCount = Math.max(0, photos.length - 1);
 
+  // Two pickers: the camera (GPS from this device, now) and the gallery, for a
+  // photo already taken at the site when there was no time to upload there
+  // (GPS and time are then read from the photo's own metadata).
   const input = h('input', {
     type: 'file', accept: 'image/*', capture: 'environment',
     style: { display: 'none' }, id: 'samplePhotoPicker-' + sample.id,
-    'aria-label': 'Choose a sample photo (opens the camera on mobile)'
+    'aria-label': 'Take a sample photo with the camera'
+  });
+  const galleryInput = h('input', {
+    type: 'file', accept: 'image/*',
+    style: { display: 'none' }, id: 'samplePhotoGallery-' + sample.id,
+    'aria-label': 'Upload a sample photo from the gallery'
   });
   const status = h('div', { class: 'muted text-xs', style: { marginTop: '8px' } }, '');
 
@@ -1105,12 +1114,13 @@ function samplePhotoCard(sample) {
   // collectors (or any collector/analyst when none chosen). Later, any analyst.
   const canUploadHere = ['Bottle Ready', 'Sample Collected'].includes(sample.status) ? canCollect(sample) : canUploadFiles();
 
-  input.onchange = safe(async () => {
-    const file = input.files?.[0];
+  const handlePhoto = async (file, fromGallery) => {
     if (!file) return;
+    // Read the photo's own GPS/time before compression (re-encoding drops it).
+    const exif = fromGallery ? await readExifGps(file) : null;
     status.textContent = 'Compressing photo…';
     const compressed = await compressImage(file);
-    const takenAt = new Date().toISOString();
+    const takenAt = (exif && exif.takenAt) || new Date().toISOString();
 
     // GPS capture rule: when the sample is still in the field phase
     // (Bottle Ready or Sample Collected), the person uploading is treated as
@@ -1118,7 +1128,9 @@ function samplePhotoCard(sample) {
     // field phase, GPS would just be lab coordinates — skip it.
     const inFieldPhase = sample.status === 'Bottle Ready' || sample.status === 'Sample Collected';
     let lat = '', lng = '', accuracy = '';
-    if (inFieldPhase) {
+    if (inFieldPhase && fromGallery) {
+      if (exif) ({ lat, lng } = exif);
+    } else if (inFieldPhase) {
       status.textContent = 'Getting an accurate GPS fix…';
       const pos = await getBestPosition({ onUpdate: m => { status.textContent = `Getting an accurate GPS fix… ±${m} m`; } });
       if (pos) ({ lat, lng, accuracy } = pos);
@@ -1166,10 +1178,13 @@ function samplePhotoCard(sample) {
           description: 'This device has no precise GPS fix (laptops use Wi-Fi location). For the real site position, take the photo on a phone outdoors with location on.' });
       }
       if (inFieldPhase && !lat) {
-        notify({ type: 'warn', title: 'GPS not captured',
-          description: 'Allow location access for this site in your browser (and turn on phone location), then retake the photo to record the sampling GPS.' });
+        notify(fromGallery
+          ? { type: 'warn', title: 'No location in this photo',
+              description: 'The photo has no GPS saved in it (the camera\'s location tag was off, or the phone removed it when sharing). Enter the coordinates in the Workflow tab, or take the photo with the camera at the site.' }
+          : { type: 'warn', title: 'GPS not captured',
+              description: 'Allow location access for this site in your browser (and turn on phone location), then retake the photo to record the sampling GPS.' });
       }
-      const gpsBit = lat ? ` · GPS ${lat}, ${lng} (±${accuracy}m)` : '';
+      const gpsBit = lat ? ` · GPS ${lat}, ${lng}${fromGallery ? ' (from photo)' : ` (±${accuracy}m)`}` : '';
       notify({
         type: 'success',
         title: advancedToCollected ? (sample.status === 'Bottle Ready' ? 'Sample collected' : 'Photo replaced · sampling GPS updated') : (photo ? 'Photo replaced' : 'Photo attached'),
@@ -1181,7 +1196,10 @@ function samplePhotoCard(sample) {
       notify({ type: 'error', title: 'Photo upload failed', description: e.message });
       status.textContent = '';
     }
-  });
+  };
+  input.onchange = safe(() => handlePhoto(input.files?.[0], false));
+  galleryInput.onchange = safe(() => handlePhoto(galleryInput.files?.[0], true));
+  const galleryBtn = (label) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => galleryInput.click() }, h('span', { class: 'btn-label' }, label));
 
   if (photo) {
     // Clean image + Replace button on hover (and the previous-versions hint
@@ -1191,10 +1209,11 @@ function samplePhotoCard(sample) {
       h('img', { class: 'sample-photo', src: mediaUrl(photo.url), alt: 'Sample photo for ' + sample.sampleCode }),
       canUploadHere ? h('div', { class: 'sample-photo-actions' },
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => input.click() }, h('span', { class: 'btn-label' }, 'Replace photo')),
+        galleryBtn('From gallery'),
         previousCount > 0
           ? h('div', { class: 'sample-photo-prev muted text-xs' }, `${previousCount} earlier version${previousCount > 1 ? 's' : ''} in Files tab`)
           : null,
-        input,
+        input, galleryInput,
         status
       ) : null
     );
@@ -1206,9 +1225,11 @@ function samplePhotoCard(sample) {
       h('div', { class: 'empty-photo-icon', 'aria-hidden': 'true' }, ''),
       h('div', { class: 'empty-photo-title' }, 'No sample photo yet'),
       canUploadHere
-        ? h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => input.click() }, h('span', { class: 'btn-label' }, '+ Add sample photo'))
+        ? h('div', { class: 'row', style: { gap: '8px', justifyContent: 'center', flexWrap: 'wrap' } },
+            h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => input.click() }, h('span', { class: 'btn-label' }, 'Take photo')),
+            galleryBtn('Upload from gallery'))
         : h('div', { class: 'muted text-xs' }, 'You cannot upload to this sample.'),
-      input,
+      input, galleryInput,
       status
     )
   );
