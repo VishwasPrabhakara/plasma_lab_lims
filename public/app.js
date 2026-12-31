@@ -14,6 +14,7 @@ import { computeRepStats } from "./src/utils/stats.js";
 import { compressImage } from "./src/utils/image.js";
 import { getBestPosition } from "./src/utils/geo.js";
 import { readExifGps } from "./src/utils/exifGps.js";
+import { backupToXlsx, backupToPdf } from "./src/utils/backupFormats.js";
 import { api, apiUrl, mediaUrl, fetchSignedMediaUrl, signedHref, registerSessionExpiredHandler } from "./src/api/client.js";
 import { notify, confirmDialog, installConfirmClickHandler } from "./src/components/notify.js";
 import {
@@ -3119,6 +3120,43 @@ function userRow(u) {
 /* ---------------------------------------------------------------------- */
 /* Backup                                                                 */
 /* ---------------------------------------------------------------------- */
+// Full backup in the chosen format. JSON comes from the server as-is; Excel and
+// PDF are built here from the same JSON (libraries load only when needed).
+let _jsPDF = null;
+async function loadPdfLibs() {
+  if (_jsPDF) return _jsPDF;
+  const [{ jsPDF }, at] = await Promise.all([
+    import('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/+esm'),
+    import('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/+esm')
+  ]);
+  const fn = [at.default, at.autoTable, at.default?.default].find(f => typeof f === 'function');
+  if (!fn) (at.applyPlugin || at.default?.applyPlugin)?.(jsPDF);   // fall back to doc.autoTable()
+  _jsPDF = { jsPDF, autoTable: fn };
+  return _jsPDF;
+}
+async function downloadBackup(format) {
+  const res = await fetch(apiUrl('/api/backup'), { headers: { Authorization: 'Bearer ' + state.token } });
+  if (!res.ok) throw new Error('Backup failed (' + res.status + ')');
+  const day = new Date().toISOString().slice(0, 10);
+  let blob, name;
+  if (format === 'json') {
+    blob = await res.blob(); name = `plasma-lab-backup-${day}.json`;
+  } else {
+    const data = await res.json();
+    if (format === 'xlsx') {
+      blob = new Blob([backupToXlsx(await loadXLSX(), data)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      name = `plasma-lab-backup-${day}.xlsx`;
+    } else {
+      const { jsPDF, autoTable } = await loadPdfLibs();
+      blob = new Blob([backupToPdf(jsPDF, autoTable, data)], { type: 'application/pdf' });
+      name = `plasma-lab-backup-${day}.pdf`;
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  notify({ type: 'success', title: 'Backup downloaded', description: name });
+}
 function renderBackup() {
   const root = $('#backupView');
   const health = state.health || {};
@@ -3130,7 +3168,12 @@ function renderBackup() {
         h('div', { class: 'row' },
           h('button', { class: 'btn btn-primary', type: 'button', onclick: safe(async () => { await api('/api/exports/run', { method: 'POST', body: JSON.stringify({ period: 'daily' }) }); await load(); notify({ type: 'success', title: 'Daily export created' }); }) }, h('span',{class:'btn-label'},'Run daily export')),
           h('button', { class: 'btn', type: 'button', onclick: safe(async () => { await api('/api/exports/run', { method: 'POST', body: JSON.stringify({ period: 'weekly' }) }); await load(); notify({ type: 'success', title: 'Weekly export created' }); }) }, h('span',{class:'btn-label'},'Run weekly export')),
-          h('button', { class: 'btn', type: 'button', onclick: () => $('#backupBtn').click() }, h('span',{class:'btn-label'},'Download current backup'))
+        ),
+        h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '12px' } },
+          h('span', { class: 'muted text-sm' }, 'Download current backup as:'),
+          h('button', { class: 'btn btn-primary btn-sm', type: 'button', 'data-busy-label': 'Preparing…', onclick: safe(() => downloadBackup('xlsx')) }, h('span',{class:'btn-label'},'Excel')),
+          h('button', { class: 'btn btn-sm', type: 'button', 'data-busy-label': 'Preparing…', onclick: safe(() => downloadBackup('pdf')) }, h('span',{class:'btn-label'},'PDF')),
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: safe(() => downloadBackup('json')) }, h('span',{class:'btn-label'},'JSON'))
         ),
         h('div', { class: 'table-wrap' },
           h('table', { class: 'data-table' },
